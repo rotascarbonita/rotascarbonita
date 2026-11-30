@@ -788,7 +788,7 @@ function paintSnapshot(reveal=false){
   syncRouteMap();
   if(!active.isConnected||document.activeElement!==active){
     const nextFocus=focusId&&$(focusId);
-    (nextFocus||(active.isConnected?active:main)).focus({preventScroll:true});
+    (nextFocus||(active.isConnected?active:studentResultFocus(active)||main)).focus({preventScroll:true});
   }
   if(main.scrollTop!==scrolled)main.scrollTop=scrolled;
   if(window.scrollY!==windowScroll)window.scrollTo(0,windowScroll);
@@ -930,7 +930,8 @@ function studentFilterOptions(){
   return [
     ['filterSchool','Todas as escolas',a('schools'),f.school],
     ['filterRoute','Todas as rotas',routes,f.route],
-    ['filterStop','Todos os pontos',stops,f.stop]
+    ['filterStop','Todos os pontos',stops,f.stop],
+    ...(S.view==='students'?[['filterShift','Todos os turnos',STUDENT_SHIFTS.map(([id,nome])=>({id,nome})),f.shift||'']]:[])
   ];
 }
 function filterOptions(label,items,value){return `<option value="">${label}</option>${options(items,value)}`;}
@@ -941,7 +942,18 @@ function syncStudentFilters(){
 }
 function announceStudentResults(){
   const status=$('studentResultStatus'),count=$('studentResultCount');
-  if(status&&count&&status.textContent!==count.textContent)status.textContent=count.textContent;
+  const text=[$('studentPageRange')?.textContent,count?.textContent].filter(Boolean).join('. ');
+  if(status&&status.textContent!==text)status.textContent=text;
+}
+const STUDENT_PAGE_SIZE=30;
+let studentPage=0, studentPageContext='';
+function studentResultFocus(active){
+  const card=active.closest('.student-card');
+  if(!card&&!active.closest('.student-pagination'))return null;
+  const replacement=card&&document.querySelector(
+    `#studentResults [data-student-id="${CSS.escape(card.dataset.studentId)}"] [data-act="${CSS.escape(active.dataset.act||'')}"]`
+  );
+  return replacement||$('studentResultsTitle');
 }
 function updateStudentResults(){
   clearTimeout(studentSearchTimer);
@@ -949,10 +961,12 @@ function updateStudentResults(){
   if(!results||!hasSnapshot()||S.modal)return;
   const items=filteredStudents();
   const cardLists=[];
+  const active=document.activeElement;
   const template=document.createElement('template');
-  template.innerHTML=studentResults(S.view==='dashboard'?items.slice(0,12):items,cardLists);
+  template.innerHTML=studentResults(S.view==='dashboard'?items.slice(0,12):items,cardLists,false);
   patchSections(results,template.content);
   mountStudentCards(results,cardLists);
+  if(!active.isConnected)studentResultFocus(active)?.focus({preventScroll:true});
   announceStudentResults();
 }
 function filtersHtml(){
@@ -960,7 +974,7 @@ function filtersHtml(){
   const title=admin?'Filtrar estudantes':'Encontre estudantes rapidamente';
   const searchLabel=admin?'<label class="filter-label" for="searchStudents">Buscar estudante</label>':'';
   const selectors=studentFilterOptions().map(([id,label,items,value],index)=>{
-    const name=['Escola','Rota','Ponto'][index];
+    const name=['Escola','Rota','Ponto','Turno'][index];
     const select=`<select class="control" id="${id}" aria-label="Filtrar ${name.toLowerCase()}">${filterOptions(label,items,value)}</select>`;
     return admin?`<div><label class="filter-label" for="${id}">${name}</label>${select}</div>`:select;
   }).join('');
@@ -972,7 +986,8 @@ function badgeSearchKey(value){return String(value||'').toUpperCase().replace(/[
 const studentNameOrder=new Intl.Collator('pt-BR');
 function filteredStudents(){
   const f=S.filters,term=f.search.trim().toLowerCase(),badge=badgeSearchKey(term);
-  return a('students').filter(x=>(!f.school||x.escolaId===f.school)&&(!f.route||x.rotaId===f.route)&&(!f.stop||x.pontoId===f.stop)&&(!term||x.nome.toLowerCase().includes(term)||(badge.length>=3&&badgeSearchKey(x.crachaCodigo).includes(badge))||val('classes',x.turmaId).toLowerCase().includes(term))).sort((x,y)=>studentNameOrder.compare(x.nome,y.nome));
+  const shift=S.view==='students'?f.shift:'';
+  return a('students').filter(x=>(!f.school||x.escolaId===f.school)&&(!f.route||x.rotaId===f.route)&&(!f.stop||x.pontoId===f.stop)&&(!shift||x.turnos?.includes(shift))&&(!term||x.nome.toLowerCase().includes(term)||(badge.length>=3&&badgeSearchKey(x.crachaCodigo).includes(badge))||val('classes',x.turmaId).toLowerCase().includes(term))).sort((x,y)=>studentNameOrder.compare(x.nome,y.nome));
 }
 function studentCard(s,fields){
   const [pending,school,route,stop,address,canManage,canAssign,canReplace]=fields;
@@ -1038,11 +1053,29 @@ function mountStudentCards(root,cardLists){
     while(grid.children.length>cards.length)grid.lastElementChild.remove();
   }
 }
-function studentResults(items,cardLists){
+function studentResults(items,cardLists,keepFocused=true){
   const groups=S.filters.route?schoolGroups(items):[];
   const cards=students=>`<div class="cards" data-student-list="${cardLists.push(students)-1}"></div>`;
-  const results=S.filters.route&&groups.length>1?groups.map(([schoolId,students])=>`<section class="school-roster" data-school="${E(schoolId)}">${schoolGroupHeading(schoolId,students.length)}${cards(students)}</section>`).join(''):cards(items);
-  return `<div class="section-line"><h2>Estudantes <span id="studentResultCount">${items.length} ${items.length===1?'registro':'registros'}</span></h2><button class="btn small" data-act="export" data-what="students">${canEdit()?'Baixar CSV':'↓ CSV'}</button></div>${items.length?results:empty('Nenhum estudante encontrado','Experimente limpar os filtros ou cadastre novos estudantes.')}`;
+  const paginated=S.view==='students';
+  const ordered=groups.length>1?groups.flatMap(([,students])=>students):items;
+  const pages=Math.max(1,Math.ceil(items.length/STUDENT_PAGE_SIZE));
+  if(paginated){
+    const context=JSON.stringify([S.year,S.filters]);
+    if(context!==studentPageContext){studentPageContext=context;studentPage=0;}
+    const focusedId=keepFocused&&document.activeElement?.closest('#studentResults [data-student-id]')?.dataset.studentId;
+    const focusedIndex=focusedId?ordered.findIndex(student=>String(student.id)===focusedId):-1;
+    if(focusedIndex>=0)studentPage=Math.floor(focusedIndex/STUDENT_PAGE_SIZE);
+    studentPage=Math.min(studentPage,pages-1);
+  }
+  const offset=paginated?studentPage*STUDENT_PAGE_SIZE:0;
+  const visible=paginated?ordered.slice(offset,offset+STUDENT_PAGE_SIZE):ordered;
+  const results=groups.length>1?schoolGroups(visible).map(([schoolId,students])=>`<section class="school-roster" data-school="${E(schoolId)}">${schoolGroupHeading(schoolId,groups.find(([id])=>id===schoolId)[1].length)}${cards(students)}</section>`).join(''):cards(visible);
+  const pagination=paginated&&pages>1?`<nav class="actions student-pagination" aria-label="Paginação de estudantes">
+    <button type="button" class="btn small" data-act="studentPage" data-step="-1" ${studentPage===0?'disabled':''}>Anterior</button>
+    <span id="studentPageRange">${offset+1}–${offset+visible.length} de ${items.length}</span>
+    <button type="button" class="btn small" data-act="studentPage" data-step="1" ${studentPage===pages-1?'disabled':''}>Próxima</button>
+  </nav>`:'';
+  return `<div class="section-line"><h2 id="studentResultsTitle" tabindex="-1">Estudantes <span id="studentResultCount">${items.length} ${items.length===1?'registro':'registros'}</span></h2><button class="btn small" data-act="export" data-what="students">${canEdit()?'Baixar CSV':'↓ CSV'}</button></div>${items.length?results:empty('Nenhum estudante encontrado','Experimente limpar os filtros ou cadastre novos estudantes.')}${pagination}`;
 }
 function empty(t,p){return `<div class="empty"><div class="empty-icon">◎</div><b>${E(t)}</b><div>${E(p)}</div></div>`;}
 function dashboard(cardLists){
@@ -1809,6 +1842,7 @@ async function changePassword(form){const d=formData(form);if(d.next!==d.confirm
   if(S.busy)return;S.busy=true;try{const r=await api('changePassword',d);if(S.data)S.data.user=r.user;if(S.modal)await dismissDialog();S.busy=false;await load(true);message('Sua senha foi atualizada.');}catch(e){S.busy=false;warn(e);render();}}
 function logout(signOut=true){
   stopCamera();
+  studentPageContext='';
   cancelSyncRequests();
   ++loadRequest;
   S.token='';S.data=null;S.modal=null;S.loading=false;S.loadingVisible=false;S.loadError='';S.menu=false;S.callSchool='';S.callStop='';
@@ -2090,6 +2124,8 @@ function updateScanner(m){
   notice.scrollTop=0;
   $('scannerAction').textContent=scannerActionLabel(m,live);
   const pending=Boolean(m.pending);
+  if(pending&&notice.closest('.modal').contains(document.activeElement)&&
+      document.activeElement.matches('.scanner-body button'))notice.focus({preventScroll:true});
   for(const button of document.querySelectorAll('.scanner-body button')){
     button.disabled=pending;
   }
@@ -2201,6 +2237,12 @@ async function handleClick(e){const b=e.target.closest('[data-act]');if(!b)retur
   if(act==='print'){stopCamera();window.print();return;}
   if(act==='export'){exportCSV(b.dataset.what);return;}
   if(act==='resetFilters'){S.filters={search:'',school:'',route:'',stop:''};syncStudentFilters();updateStudentResults();return;}
+  if(act==='studentPage'){
+    studentPage+=Number(b.dataset.step);
+    updateStudentResults();
+    $('studentResultsTitle')?.focus();
+    return;
+  }
   if(act==='disable'){
     if(!confirm('Desativar este registro? Estudantes e referências vinculadas poderão impedir a operação.'))return;
     await mutate('disable',{type,id},'Registro desativado.');return;
@@ -2355,6 +2397,7 @@ function handleChange(e){const target=e.target,id=target.id;
   }
   if(id==='filterRoute'){S.filters.route=target.value;S.filters.stop='';syncStudentFilters();updateStudentResults();return;}
   if(id==='filterStop'){S.filters.stop=target.value;updateStudentResults();return;}
+  if(id==='filterShift'){S.filters.shift=target.value;updateStudentResults();return;}
   if(id==='callDirection'){S.sentido=target.value;discardScanner();paintSnapshot();return;}
   if(id==='callRoute'){S.route=target.value;S.callSchool='';S.callStop='';discardScanner();paintSnapshot();return;}
   if(id==='callSchool'){S.callSchool=target.value;paintSnapshot();return;}
@@ -2421,6 +2464,20 @@ if (visualViewport) {
   syncDialogViewport();
 }
 document.addEventListener('keydown',e=>{
+  if(e.key==='Tab'&&S.modal?.type==='scanner'&&!closingDialog){
+    const dialog=$('scannerNotice')?.closest('.modal');
+    const stops=dialog&&[...dialog.querySelectorAll('button:not(:disabled),input:not(:disabled):not([type="file"]),summary')]
+      .filter(control=>!control.closest('[inert]')&&control.getClientRects().length&&
+        (!control.closest('details:not([open])')||control.matches('details > summary')));
+    if(stops?.length){
+      const index=stops.indexOf(document.activeElement);
+      const next=index<0?(e.shiftKey?stops.length-1:0):
+        (index+(e.shiftKey?-1:1)+stops.length)%stops.length;
+      e.preventDefault();
+      stops[next].focus();
+    }
+    return;
+  }
   if(e.key!=='Escape'||closingDialog)return;
   if(S.modal&&!S.modal.mandatory)closeModal().catch(warn);
   else if(!S.modal&&S.menu){

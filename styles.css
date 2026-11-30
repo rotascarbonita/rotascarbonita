@@ -598,6 +598,11 @@ main[tabindex="-1"]:focus { outline: none; }
   grid-template-columns: minmax(0, 1.35fr) repeat(3, minmax(0, 1fr));
   gap: 10px;
 }
+@media screen and (min-width: 1100px) {
+  .filters:has(#filterShift) {
+    grid-template-columns: minmax(0, 1.35fr) repeat(4, minmax(0, 1fr));
+  }
+}
 
 .control, .field input, .field select, .field textarea {
   width: 100%;
@@ -652,6 +657,7 @@ main[tabindex="-1"]:focus { outline: none; }
 
 .section-line h2 { margin: 0; color: var(--heading); font-size: 1.125rem; }
 .section-line span { display: inline-block; margin-inline-start: 6px; color: var(--text); font-size: .8125rem; font-weight: 500; }
+.student-pagination { justify-content: center; margin-block-start: var(--space-4); }
 
 .student-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-block-end: 12px; }
 .student-head-title { flex: 1 1 100px; min-width: 0; overflow-wrap: anywhere; }
