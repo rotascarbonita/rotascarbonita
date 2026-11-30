@@ -32,6 +32,11 @@ function loginEmail(email) {
 }
 
 async function createBackend(url, publicKey, mapSync = false) {
+  const archiveRpcs=new Map([
+    ['archiveStudent','rotas_archive_student'],
+    ['listArchivedStudents','rotas_list_archived_students'],
+    ['restoreStudent','rotas_restore_student']
+  ]);
   const client = createClient(url, publicKey, {
     auth: { storage: window.sessionStorage, storageKey: 'rotas_auth', persistSession: true, autoRefreshToken: true, detectSessionInUrl: false }
   });
@@ -56,7 +61,11 @@ async function createBackend(url, publicKey, mapSync = false) {
   async function rpc(action, payload = {}, signal) {
     const timeout = AbortSignal.timeout(action === 'importStudents' ? 45000 : 20000);
     const requestSignal = signal && typeof AbortSignal.any === 'function' ? AbortSignal.any([signal, timeout]) : timeout;
-    const { data, error } = await client.rpc('rotas_api', { action, payload }).abortSignal(requestSignal);
+    const archiveRpc = archiveRpcs.get(action);
+    const request = archiveRpc
+      ? client.rpc(archiveRpc, { payload })
+      : client.rpc('rotas_api', { action, payload });
+    const { data, error } = await request.abortSignal(requestSignal);
     if (error) throw Object.assign(Error(errorMessage(error)), { code: error.code });
     return data;
   }
@@ -293,6 +302,12 @@ const val=(key,id,prop='nome')=>(find(key,id)||{})[prop]||'—';
 const initials=n=>String(n||'').trim().split(/\s+/).slice(0,2).map(x=>x[0]).join('').toUpperCase();
 const DIRECTION={IDA:'Para Escola',VOLTA:'Para Casa'};
 const STUDENT_SHIFTS=[['MANHA','Manhã'],['TARDE','Tarde']];
+const ARCHIVE_STUDENT_REASONS=[
+  ['duplicado','Cadastro duplicado'],
+  ['sem_transporte','Não utiliza mais o transporte escolar'],
+  ['outra_rota','Não pertence a esta rota'],
+  ['outro','Outro motivo']
+];
 const isActive=x=>x&&x.ativo!==false&&x.ativo!=='false'&&x.ativo!=='NAO';
 let loadRequest=0;
 let snapshotController, updatesController, refreshQueued=false;
@@ -840,10 +855,12 @@ function applySnapshot(data,reveal=false){
     return false;
   }
   S.data=data;S.year=data.year;S.day=data.day;
+  if(next?.perfil!=='secretaria')archivedStudents=undefined;
   if(shellChanged){
     render();
     if(reveal)document.querySelector('.main .content')?.classList.add('snapshot-reveal');
   }else paintSnapshot(reveal);
+  void loadArchivedStudents();
   return true;
 }
 function snapshotContent(cardLists){return hasSnapshot()?content(cardLists):snapshotPlaceholder();}
@@ -914,9 +931,10 @@ function hero(title,description,buttons=''){return `<p class="eyebrow">Ano letiv
 function plus(type){return `<button class="btn primary" type="button" data-act="new" data-type="${type}">${icon('plus')} ${type==='student'?'Novo estudante':'Adicionar '+TYPE[type].toLowerCase()}</button>`;}
 function stat(title,num,symbol,foot){return `<div class="stat"><div class="stat-head">${E(title)} <span class="stat-ico">${icon(symbol)}</span></div><div class="stat-number">${E(num)}</div><div class="stat-meta">${E(foot)}</div></div>`;}
 function stats(dashboard=false){
-  const total=a('students').length;
-  const assigned=a('students').filter(student=>!!student.rotaId).length;
-  const students=stat('Estudantes',total,'people','Cadastrados no ano');
+  const active=a('students').filter(isActive);
+  const total=active.length;
+  const assigned=active.filter(student=>!!student.rotaId).length;
+  const students=stat('Estudantes',total,'people','Ativos no ano');
   const linked=stat('Com rota definida',assigned,'check',(total-assigned)+' pendentes');
   const routes=stat('Rotas ativas',a('routes').filter(isActive).length,'route','Rotas autorizadas');
   const stops=stat('Pontos de embarque',a('stops').length,'pin','Pontos cadastrados');
@@ -939,6 +957,7 @@ function syncStudentFilters(){
   const search=$('searchStudents');
   if(search.value!==S.filters.search)search.value=S.filters.search;
   for(const [id,label,items,value] of studentFilterOptions())syncSelect($(id),filterOptions(label,items,value),value);
+  if($('f_archiveStatus'))$('f_archiveStatus').value=archiveView();
 }
 function announceStudentResults(){
   const status=$('studentResultStatus'),count=$('studentResultCount');
@@ -979,22 +998,62 @@ function filtersHtml(){
     return admin?`<div><label class="filter-label" for="${id}">${name}</label>${select}</div>`:select;
   }).join('');
   return `<div class="panel" id="studentFilters"><div class="panel-head"><div><h2 class="panel-title">${title}</h2><div class="panel-sub">${admin?'Filtre por escola, rota e ponto.':'Combine escola, rota e ponto para refinar sua busca.'}</div></div><button class="btn small" data-act="resetFilters">Limpar filtros</button></div><div class="filters"><div>${searchLabel}<div class="search"><input class="control" id="searchStudents" aria-label="Buscar estudante" value="${E(S.filters.search)}" placeholder="${admin?'Nome, turma ou código do crachá':'Buscar por nome ou código RC do crachá…'}" autocomplete="off"></div></div>
-  ${selectors}</div><span class="sr-only" id="studentResultStatus" role="status" aria-atomic="true"></span></div>`;
+  ${selectors}
+  ${role()==='secretaria'&&S.view==='students'?`<div><label class="filter-label" for="f_archiveStatus">Situação</label>
+    <select class="control" id="f_archiveStatus">${options([{id:'active',nome:'Ativos'},{id:'archived',nome:'Arquivados'},{id:'all',nome:'Todos'}],archiveView())}</select></div>` : ''}
+  </div><span class="sr-only" id="studentResultStatus" role="status" aria-atomic="true"></span></div>`;
 }
 function options(items,selected){return items.map(x=>`<option value="${E(x.id)}" ${x.id===selected?'selected':''}>${E(x.nome)}</option>`).join('');}
 function badgeSearchKey(value){return String(value||'').toUpperCase().replace(/[\s-]/g,'');}
 const studentNameOrder=new Intl.Collator('pt-BR');
+let archivedStudents;
+function archiveView(){
+  return role()==='secretaria'&&S.view==='students'?S.filters.archiveStatus||'active':'active';
+}
+function archiveKey(){return JSON.stringify([S.year,S.data?.version]);}
+function currentArchive(){return archivedStudents?.key===archiveKey()?archivedStudents:null;}
+async function loadArchivedStudents(retry=false){
+  if(archiveView()==='active'||!hasSnapshot()||(!retry&&currentArchive()))return;
+  const request={key:archiveKey()};
+  archivedStudents=request;
+  try{
+    const rows=await api('listArchivedStudents',{year:S.year});
+    if(archivedStudents!==request||role()!=='secretaria'||request.key!==archiveKey())return;
+    request.rows=rows;
+  }catch(error){
+    if(archivedStudents!==request||role()!=='secretaria'||request.key!==archiveKey())return;
+    request.error=true;
+    if(sessionEnded(error.message))warn(error);
+  }
+  if(archiveView()!=='active')updateStudentResults();
+}
 function filteredStudents(){
   const f=S.filters,term=f.search.trim().toLowerCase(),badge=badgeSearchKey(term);
   const shift=S.view==='students'?f.shift:'';
-  return a('students').filter(x=>(!f.school||x.escolaId===f.school)&&(!f.route||x.rotaId===f.route)&&(!f.stop||x.pontoId===f.stop)&&(!shift||x.turnos?.includes(shift))&&(!term||x.nome.toLowerCase().includes(term)||(badge.length>=3&&badgeSearchKey(x.crachaCodigo).includes(badge))||val('classes',x.turmaId).toLowerCase().includes(term))).sort((x,y)=>studentNameOrder.compare(x.nome,y.nome));
+  const mode=archiveView(), active=mode==='archived'?[]:a('students').filter(isActive);
+  const archived=mode==='active'?[]:currentArchive()?.rows||[];
+  const items=mode==='active'?active:[...active,...archived];
+  return items.filter(x=>(!f.school||x.escolaId===f.school)&&(!f.route||x.rotaId===f.route)&&(!f.stop||x.pontoId===f.stop)&&(!shift||x.turnos?.includes(shift))&&(!term||x.nome.toLowerCase().includes(term)||(badge.length>=3&&badgeSearchKey(x.crachaCodigo).includes(badge))||val('classes',x.turmaId).toLowerCase().includes(term))).sort((x,y)=>studentNameOrder.compare(x.nome,y.nome));
 }
 function studentCard(s,fields){
-  const [pending,school,route,stop,address,canManage,canAssign,canReplace]=fields;
+  const [pending,school,route,stop,address,canManage,canAssign,canReplace,canArchive]=fields;
+  if(s.archiveId){
+    const archiveDate=new Date(s.archivedAt);
+    const date=Number.isFinite(archiveDate.valueOf())?archiveDate.toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'}):'—';
+    const reason=ARCHIVE_STUDENT_REASONS.find(([id])=>id===s.archiveReason)?.[1]||'—';
+    return `<article class="student-card" data-student-id="${E(s.id)}"><div class="student-head">
+      <div class="student-avatar">${E(initials(s.nome))}</div><div class="student-head-title"><b>${E(s.nome)}</b><small>${E(school||'Sem escola definida')}</small></div>
+      <span class="tag warn">Arquivado</span></div><div class="detail-list">
+      ${detail('Rota',route||'Sem rota definida')}${detail('Arquivado em',date)}${detail('Responsável',s.archivedBy)}
+      ${detail('Motivo',[reason,s.archiveDescription].filter(Boolean).join(' · '))}</div>
+      <div class="student-actions"><button type="button" class="link-btn" data-act="restoreStudent" data-type="restoreStudent" data-id="${E(s.id)}">Restaurar aluno</button></div></article>`;
+  }
   const editButton=`<button type="button" class="link-btn" data-act="edit" data-type="student" data-id="${E(s.id)}" aria-label="${E((pending?'Definir rota e ponto de ':'Alterar rota ou ponto de ')+s.nome)}">${pending?'Definir rota e ponto':'Alterar rota ou ponto'}</button>`;
-  const badge=s.qrToken&&s.crachaCodigo
-    ?`<button type="button" class="link-btn" data-act="badge" data-id="${E(s.id)}">▦ Crachá QR</button>${canReplace?`<button type="button" class="link-btn" data-act="replaceBadge" data-id="${E(s.id)}">Substituir crachá perdido</button>`:''}`:'';
-  const actions=canManage?`<button type="button" class="link-btn" data-act="edit" data-type="student" data-id="${E(s.id)}">Editar estudante</button>${badge}`:canAssign?editButton:'';
+  const hasBadge=Boolean(s.qrToken&&s.crachaCodigo);
+  const badge=hasBadge?`<button type="button" class="link-btn" data-act="badge" data-id="${E(s.id)}">▦ Crachá QR</button>`:'';
+  const replacement=hasBadge&&canReplace?`<button type="button" class="link-btn" data-act="replaceBadge" data-id="${E(s.id)}">Substituir crachá perdido</button>`:'';
+  const archive=canArchive?`<div class="student-removal-actions">${replacement}<button type="button" class="link-btn student-remove" data-act="archiveStudent" data-type="archiveStudent" data-id="${E(s.id)}">${icon('trash')} Excluir aluno</button></div>`:replacement;
+  const actions=canManage?`<button type="button" class="link-btn" data-act="edit" data-type="student" data-id="${E(s.id)}">Editar estudante</button>${badge}${archive}`:canAssign?editButton:'';
   return `<article class="student-card" data-student-id="${E(s.id)}"><div class="student-head"><div class="student-avatar">${E(initials(s.nome))}</div><div class="student-head-title"><b title="${E(s.nome)}">${E(s.nome)}</b><small>${E(school)}</small></div><span class="tag ${pending?'warn':''}">${pending?'Sem rota':'Vinculado'}</span></div><div class="detail-list">${detail('Código do crachá',s.crachaCodigo||'Atualize os dados')}${detail('Rota',route)}${address?detail('Logradouro',address):''}${detail('Ponto',stop)}${s.responsavel?detail('Responsável',s.responsavel):''}${s.celular?detail('Celular',s.celular):''}</div><div class="student-actions">${actions}</div></article>`;
 }
 function detail(label,value){return `<div class="detail-item"><span>${E(label)}</span><b title="${E(value)}">${E(value)}</b></div>`;}
@@ -1023,9 +1082,10 @@ function mountStudentCards(root,cardLists){
       const pending=!student.rotaId;
       const fields=[pending,val('schools',student.escolaId),val('routes',student.rotaId),
         val('stops',student.pontoId),canEdit()?student.logradouro:'',canManageStudent(student),
-        role()==='monitor'&&pending,isActive(student)];
+        role()==='monitor'&&pending,isActive(student),role()==='monitor'&&canManageStudent(student)];
       const state=JSON.stringify([...fields,student.nome,student.crachaCodigo,
-        Boolean(student.qrToken),student.responsavel,student.celular]);
+        Boolean(student.qrToken),student.responsavel,student.celular,student.archiveId,student.archivedAt,
+        student.archivedBy,student.archiveReason,student.archiveDescription]);
       const node=previous.get(String(student.id));
       const entry={node:node&&studentCardState.get(node)===state?node:null,previous:node,state};
       if(!entry.node){
@@ -1054,6 +1114,7 @@ function mountStudentCards(root,cardLists){
   }
 }
 function studentResults(items,cardLists,keepFocused=true){
+  const waitingOnArchive=archiveView()!=='active'&&!currentArchive()?.rows;
   const groups=S.filters.route?schoolGroups(items):[];
   const cards=students=>`<div class="cards" data-student-list="${cardLists.push(students)-1}"></div>`;
   const paginated=S.view==='students';
@@ -1075,7 +1136,10 @@ function studentResults(items,cardLists,keepFocused=true){
     <span id="studentPageRange">${offset+1}–${offset+visible.length} de ${items.length}</span>
     <button type="button" class="btn small" data-act="studentPage" data-step="1" ${studentPage===pages-1?'disabled':''}>Próxima</button>
   </nav>`:'';
-  return `<div class="section-line"><h2 id="studentResultsTitle" tabindex="-1">Estudantes <span id="studentResultCount">${items.length} ${items.length===1?'registro':'registros'}</span></h2><button class="btn small" data-act="export" data-what="students">${canEdit()?'Baixar CSV':'↓ CSV'}</button></div>${items.length?results:empty('Nenhum estudante encontrado','Experimente limpar os filtros ou cadastre novos estudantes.')}${pagination}`;
+  const archiveFeedback=waitingOnArchive?(currentArchive()?.error
+    ? '<p role="status">Não foi possível carregar os arquivados. <button class="btn small" type="button" data-act="retryArchivedStudents">Tentar novamente</button></p>'
+    : '<p role="status">Carregando estudantes arquivados…</p>'):'';
+  return `<div class="section-line"><h2 id="studentResultsTitle" tabindex="-1">Estudantes <span id="studentResultCount">${items.length} ${items.length===1?'registro':'registros'}</span></h2><button class="btn small" data-act="export" data-what="students" ${waitingOnArchive?'disabled':''}>${canEdit()?'Baixar CSV':'↓ CSV'}</button></div>${archiveFeedback}${items.length?results:waitingOnArchive?'':empty('Nenhum estudante encontrado','Experimente limpar os filtros ou cadastre novos estudantes.')}${pagination}`;
 }
 function empty(t,p){return `<div class="empty"><div class="empty-icon">◎</div><b>${E(t)}</b><div>${E(p)}</div></div>`;}
 function dashboard(cardLists){
@@ -1102,6 +1166,7 @@ function listScreen(type,key){
   return hero(title,desc,allowAdd?plus(type):'')+`<div class="panel"><div class="panel-head"><div><div class="panel-title">${title}</div><div class="panel-sub">${data.filter(isActive).length} registros ativos</div></div><button class="btn small" data-act="export" data-what="${key}">Baixar CSV</button></div>${rows.length?`<div class="rows">${rows.join('')}</div>`:empty('Nenhum registro','Crie o primeiro cadastro para esta seção.')}</div>`;
 }
 const ICONS={
+  trash:'<path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5"/>',
   person:'<circle cx="12" cy="8" r="3.25"/><path d="M5 20v-1a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v1"/>',
   graduation:'<path d="m2.5 9.5 9.5-5 9.5 5-9.5 5-9.5-5Zm4 2v5c3.7 3.5 7.3 3.5 11 0v-5m4-2v6"/>',
   home:'<path d="m3 11 9-7 9 7M5 10v10h14V10M10 20v-6h4v6"/>',
@@ -1233,7 +1298,7 @@ function monitorDashboard(){
       ${routePointsPanel(route)}
     </div>`:empty('Nenhuma rota vinculada','A Secretaria pode vincular até duas rotas ao seu acesso.')}</div>`;
 }
-function attendanceRoster(route){
+function attendanceRoster(route,includeArchived=false){
   const schools=routeSchools(route);
   const schoolId=schools.length>1&&schools.some(school=>school.id===S.callSchool)?S.callSchool:'';
   const calls=new Map(a('calls').filter(c=>c.sentido===S.sentido&&c.rotaId===S.route).map(c=>[c.estudanteId,c]));
@@ -1241,7 +1306,10 @@ function attendanceRoster(route){
   const stopOf=student=>calls.has(student.id)?calls.get(student.id).pontoId:student.pontoId;
   const points=a('stops').filter(point=>point.rotaId===route?.id).sort(compareStops);
   const stopId=points.some(point=>point.id===S.callStop)?S.callStop:'';
-  const items=a('students').filter(student=>route&&(calls.has(student.id)||(student.escolaId&&student.rotaId===route.id&&isActive(student)))&&
+  const includeHistoricalCalls=includeArchived||S.day<todayLocal();
+  const items=a('students').filter(student=>route&&
+    (calls.has(student.id)&&(includeHistoricalCalls||isActive(student))||
+      (student.escolaId&&student.rotaId===route.id&&isActive(student)))&&
     (!schoolId||schoolOf(student)===schoolId)&&(!stopId||stopOf(student)===stopId)).sort((first,second)=>first.nome.localeCompare(second.nome,'pt-BR'));
   return {schools,schoolId,calls,schoolOf,items,points,stopId};
 }
@@ -1315,7 +1383,7 @@ function observeReportTables(){
   }
 }
 function reportsScreen(){
-  const pending=a('students').filter(student=>!student.rotaId);
+  const pending=a('students').filter(student=>isActive(student)&&!student.rotaId);
   const rows=routeSummary().map(({route,schools,total,points})=>`<tr>
     <td><strong>${E(route.nome)}</strong></td><td>${total}</td>
     <td><ul class="school-counts">${schools.map(school=>`<li>${E(school.nome)} <strong>${school.count}</strong></li>`).join('')}</ul></td>
@@ -1555,6 +1623,30 @@ function scannerDialog(m){
 }
 function modalHtml(){const m=S.modal;if(!m)return '';let body='',title='',sub='',submit='Salvar alterações';
   if(m.type==='password'){title='Alterar senha';sub=m.mandatory?'Por segurança, escolha uma senha individual para continuar.':'Atualize sua senha de acesso.';body=`<form id="modalForm" data-form="password">${field('current','Senha atual','','Senha atual','type="password" required autocomplete="current-password"')}${field('next','Nova senha (mínimo 12 caracteres)','','Nova senha','type="password" minlength="12" required autocomplete="new-password"')}${field('confirm','Confirme a nova senha','','Repita a nova senha','type="password" minlength="12" required autocomplete="new-password"')}${modalActions(m.mandatory)}</form>`;}
+  else if(m.type==='restoreStudent'){
+    title='Restaurar aluno';sub=m.studentName;
+    body=`<form id="modalForm" data-form="restoreStudent">
+      <p>O cadastro voltará às listas ativas se o vínculo e o crachá estiverem válidos. O histórico será mantido.</p>
+      <div class="field"><label for="restoreReason">Motivo da recuperação (obrigatório)</label>
+        <textarea class="control" id="restoreReason" name="reason" rows="3" maxlength="500" required>${E(m.reason)}</textarea>
+      </div>
+      ${modalActions(false,'Restaurar aluno')}
+    </form>`;
+  }
+  else if(m.type==='archiveStudent'){
+    title='Excluir aluno';sub=m.studentName;
+    const other=m.reason==='outro';
+    body=`<form id="modalForm" data-form="archiveStudent">
+      <p>O cadastro sairá das listas ativas. O histórico de presenças será mantido.</p>
+      ${selectField('reason','Motivo',ARCHIVE_STUDENT_REASONS.map(([id,nome])=>({id,nome})),m.reason,'Selecione um motivo','required')}
+      <div class="field" id="archiveStudentDescription" ${other?'':'hidden'}>
+        <label for="archiveDescription">Descrição do motivo (obrigatória)</label>
+        <textarea class="control" id="archiveDescription" name="description" rows="3" maxlength="500" ${other?'required':'disabled'}>${E(m.description)}</textarea>
+      </div>
+      <div class="modal-actions"><button class="btn" type="button" data-act="closeModal">Cancelar</button>
+        <button class="btn danger" type="submit">Excluir aluno</button></div>
+    </form>`;
+  }
   else if(m.type==='replaceBadge'){
     title='Substituir crachá perdido';sub=val('students',m.id);
     body=`<form id="modalForm" data-form="replaceBadge"><p>Crachá atual <strong>${E(m.currentCode)}</strong></p><p>O código e o QR antigos serão cancelados. O novo crachá terá outro código. As chamadas já registradas serão preservadas.</p>${modalActions(false,'Cancelar antigo e emitir novo')}</form>`;
@@ -1647,7 +1739,7 @@ function exportCSV(what){let headers=[],rows=[];
   else if(what==='calls'){
     headers=['Estudante','Escola','Rota','Ponto','Data','Sentido','Situação','Registrado em','Origem'];
     const route=find('routes',S.route);
-    const {calls,schoolOf,items}=attendanceRoster(route);
+    const {calls,schoolOf,items}=attendanceRoster(route,true);
     rows=schoolGroups(items,schoolOf).flatMap(([schoolId,students])=>students.map(student=>{
       const call=calls.get(student.id);
       return [student.nome,val('schools',schoolId),route.nome,val('stops',call?call.pontoId:student.pontoId),S.day,S.sentido,
@@ -1842,6 +1934,7 @@ async function changePassword(form){const d=formData(form);if(d.next!==d.confirm
   if(S.busy)return;S.busy=true;try{const r=await api('changePassword',d);if(S.data)S.data.user=r.user;if(S.modal)await dismissDialog();S.busy=false;await load(true);message('Sua senha foi atualizada.');}catch(e){S.busy=false;warn(e);render();}}
 function logout(signOut=true){
   stopCamera();
+  archivedStudents=undefined;
   studentPageContext='';
   cancelSyncRequests();
   ++loadRequest;
@@ -2189,6 +2282,7 @@ async function handleClick(e){const b=e.target.closest('[data-act]');if(!b)retur
     if(role()==='monitor'&&S.view==='dashboard'&&S.data.day!==day){
       S.day=day;load(true);
     }else render();
+    void loadArchivedStudents();
     window.scrollTo(0,0);$('conteudo')?.focus({preventScroll:true});return;
   }
   if(act==='todayCalls'){
@@ -2212,6 +2306,24 @@ async function handleClick(e){const b=e.target.closest('[data-act]');if(!b)retur
   if(act==='closeModal'){await closeModal();return;}
   if(act==='badge'){await printBadge(id);return;}
   if(act==='replaceBadge'){const student=find('students',id);if(!student||!canManageStudent(student)||!student.crachaCodigo||!isActive(student))return;stopCamera();S.modal={type:'replaceBadge',id,currentCode:student.crachaCodigo};render();return;}
+  if(act==='archiveStudent'){
+    const student=find('students',id);
+    if(role()!=='monitor'||!student||!canManageStudent(student))return;
+    S.modal={type:'archiveStudent',id,studentName:student.nome,year:String(S.year),
+      routeId:student.rotaId||'',schoolId:student.escolaId||'',reason:'',description:'',returnAction:act};
+    render();
+    return;
+  }
+  if(act==='retryArchivedStudents'&&archiveView()!=='active'){
+    const loading=loadArchivedStudents(true);updateStudentResults();await loading;return;
+  }
+  if(act==='restoreStudent'&&role()==='secretaria'&&archiveView()!=='active'){
+    const student=currentArchive()?.rows?.find(row=>row.id===id);
+    if(!student)return;
+    S.modal={type:'restoreStudent',id,studentName:student.nome,year:String(S.year),archiveId:student.archiveId,
+      routeId:student.rotaId||'',schoolId:student.escolaId||'',reason:'',returnAction:act};
+    render();return;
+  }
   if(act==='assign'){
     const monitor=find('users',id);
     if(role()!=='secretaria'||monitor?.perfil!=='monitor'||!isActive(monitor))return;
@@ -2280,6 +2392,31 @@ async function handleSubmit(e){const form=e.target;e.preventDefault();
   if(what==='password'){await changePassword(form);return;}
   if (what === 'studentImport') { await submitStudentImport(form, S.modal); return; }
   const x=formData(form),m=S.modal;if(!m)return;
+  if(what==='restoreStudent'&&m.type==='restoreStudent'){
+    if(S.busy||role()!=='secretaria'||String(S.year)!==m.year)return;
+    m.reason=(x.reason||'').trim();
+    if(!m.reason){message('Informe o motivo da recuperação.',true);return;}
+    const submit=form.querySelector('button[type="submit"]');
+    submit.disabled=true;submit.setAttribute('aria-busy','true');
+    await mutate('restoreStudent',{studentId:m.id,year:m.year,archiveId:m.archiveId,
+      routeId:m.routeId,schoolId:m.schoolId,reason:m.reason},'Aluno restaurado.');
+    return;
+  }
+  if(what==='archiveStudent'&&m.type==='archiveStudent'){
+    if(S.busy||role()!=='monitor'||String(S.year)!==m.year)return;
+    m.reason=x.reason;
+    m.description=(x.description||'').trim();
+    if(!ARCHIVE_STUDENT_REASONS.some(([reason])=>reason===m.reason)||m.reason==='outro'&&!m.description){
+      message('Selecione um motivo e informe uma descrição quando necessário.',true);
+      return;
+    }
+    const submit=form.querySelector('button[type="submit"]');
+    submit.disabled=true;
+    submit.setAttribute('aria-busy','true');
+    await mutate('archiveStudent',{studentId:m.id,year:m.year,routeId:m.routeId,schoolId:m.schoolId,
+      reason:m.reason,description:m.description},'Aluno excluído das listas ativas.');
+    return;
+  }
   if(what==='replaceBadge'){
     const student=find('students',m.id);
     if(!student||!canManageStudent(student))return;
@@ -2380,6 +2517,19 @@ async function handleSubmit(e){const form=e.target;e.preventDefault();
   await mutate('save',{type:what,year:S.year,item:x});
 }
 function handleChange(e){const target=e.target,id=target.id;
+  if(id==='f_archiveStatus'&&role()==='secretaria'&&S.view==='students'){
+    S.filters.archiveStatus=target.value;
+    updateStudentResults();
+    void loadArchivedStudents();
+    return;
+  }
+  if(id==='f_reason'&&S.modal?.type==='archiveStudent'){
+    const field=$('archiveDescription'), other=target.value==='outro';
+    $('archiveStudentDescription').hidden=!other;
+    field.disabled=!other;
+    field.required=other;
+    return;
+  }
   if(id==='scannerCapture'||id==='scannerFile'){
     const file=target.files[0];
     target.value='';
