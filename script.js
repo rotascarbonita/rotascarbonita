@@ -363,7 +363,8 @@ async function load(showFeedback=false){
   }
 }
 async function refresh(){
-  if(!S.token||!hasSnapshot()||S.checking||S.busy||S.loading||S.modal||closingDialog||document.hidden)return;
+  const scanner=S.modal?.type==='scanner'?S.modal:null;
+  if(!S.token||!hasSnapshot()||S.checking||S.busy||S.loading||(S.modal&&!scanner)||closingDialog||document.hidden)return;
   refreshQueued=false;
   const {data,token,year,day}=S, request=loadRequest;
   const current=()=>request===loadRequest&&S.data===data&&S.token===token&&S.year===year&&S.day===day;
@@ -371,9 +372,22 @@ async function refresh(){
   updatesController=controller;
   S.checking=true;
   try{
-    const x=await api('updates',{version:data.version,year,day},controller.signal);
+    const x=await api('updates',{version:scanner?.syncVersion??data.version,year,day},controller.signal);
     if(current()&&x.changed){
-      if(S.modal||closingDialog||S.busy||S.loading)refreshQueued=true;
+      const openScanner=S.modal?.type==='scanner'?S.modal:null;
+      if(openScanner&&!S.busy&&!S.loading){
+        const profile=x.user?.perfil;
+        const authorized=(profile==='monitor'||profile==='secretaria')&&
+          x.user?.trocarSenha!=='SIM'&&!x.user?.exigeTroca&&
+          isActive(x.routes?.find(route=>route.id===openScanner.routeId));
+        // Keep the scanner mounted and avoid fetching the same revision until it closes.
+        if(authorized)openScanner.syncVersion=x.version;
+        else{
+          discardScanner();
+          applySnapshot(x);
+          message('O acesso à rota foi atualizado. Confira as rotas disponíveis.',true);
+        }
+      }else if(S.modal||closingDialog||S.busy||S.loading)refreshQueued=true;
       else applySnapshot(x);
     }
   }catch(e){
@@ -1821,6 +1835,7 @@ async function closeModal(){
   if(!m||m.mandatory||(m.pending&&m.type!=='scanner')||S.busy)return;
   await dismissDialog();
   render();
+  if(m.syncVersion!=null)refreshQueued=true;
   if(refreshQueued)void refresh();
   if (m.returnAction) {
     const trigger = Array.from(document.querySelectorAll('[data-act][data-type]')).find(button =>
@@ -1984,8 +1999,13 @@ async function startLiveCamera(m){
     const canvas=document.createElement('canvas');
     updateScanner(m);
     let lastCode='', clearFrames=0;
-    live.timer=setInterval(()=>{
-      if(!isCurrent()||m.pending||document.hidden||$('scannerManual')?.open||video.readyState<2||!video.videoWidth)return;
+    let lastFrameTime=-1;
+    function scan(){
+      if(!isCurrent()||document.hidden)return;
+      live.timer=setTimeout(scan,400);
+      if(m.pending||$('scannerManual')?.open||video.readyState<2||!video.videoWidth)return;
+      if(video.currentTime===lastFrameTime)return;
+      lastFrameTime=video.currentTime;
       try{
         const code=decodeFrame(video,video.videoWidth,video.videoHeight,canvas,900);
         if(!code){
@@ -1997,7 +2017,8 @@ async function startLiveCamera(m){
         lastCode=code;
         saveScan(m,code);
       }catch(e){cameraFallback(m);}
-    },400);
+    }
+    scan();
   }catch(e){
     if(isCurrent())cameraFallback(m);
   }
@@ -2018,7 +2039,7 @@ function stopCamera(){
   const m=S.modal;
   if(!m)return;
   if(m.live){
-    clearInterval(m.live.timer);
+    clearTimeout(m.live.timer);
     m.live.stream?.getTracks().forEach(track=>track.stop());
     m.live=null;
     const video=$('qrVideo');
@@ -2034,6 +2055,11 @@ function stopCamera(){
     m.cameraWindow=null;
     if(!cameraWindow.closed)cameraWindow.close();
   }
+}
+function discardScanner(){
+  if(S.modal?.type!=='scanner')return;
+  stopCamera();
+  S.modal=null;
 }
 function pauseLiveCamera(){
   const m=S.modal;
@@ -2151,8 +2177,15 @@ async function saveScan(m,code,typed=false){
     if(result.call?.data===S.data.day)S.data.calls=[...a('calls').filter(call=>call.id!==result.call.id),result.call];
   }catch(e){
     if(S.modal!==m)return;
-    if(sessionEnded(e.message)){warn(e);return;}
-    m.error=e.message;
+    const detail=e?.message||String(e);
+    if(sessionEnded(detail)){warn(e);return;}
+    const reason=SCANNER_FAILURE_REASONS.get(detail.trim().replace(/^(?:(?:Error|Erro|Exception):\s*)+/i,''));
+    if(reason==='route-access'||reason==='inactive-route'){
+      void closeModal();
+      warn(e);
+      return;
+    }
+    m.error=detail;
   }finally{
     if(S.modal===m){m.pending='';updateScanner(m);}
   }
@@ -2367,7 +2400,7 @@ function handleChange(e){const target=e.target,id=target.id;
     scanPhoto(file).catch(warn);return;
   }
   if(S.modal?.type==='assign'&&target.name==='routeId'){syncAssignmentForm($('modalForm'));return;}
-  if(id==='yearSelect'){stopCamera();S.year=target.value;S.filters={search:'',school:'',route:'',stop:''};S.route='';S.callSchool='';S.callStop='';load(true);return;}
+  if(id==='yearSelect'){discardScanner();S.year=target.value;S.filters={search:'',school:'',route:'',stop:''};S.route='';S.callSchool='';S.callStop='';load(true);return;}
   if(id==='filterSchool'){
     const schoolId=target.value;
     S.filters.school=schoolId;
@@ -2378,11 +2411,11 @@ function handleChange(e){const target=e.target,id=target.id;
   }
   if(id==='filterRoute'){S.filters.route=target.value;S.filters.stop='';syncStudentFilters();updateStudentResults();return;}
   if(id==='filterStop'){S.filters.stop=target.value;updateStudentResults();return;}
-  if(id==='callDirection'){S.sentido=target.value;stopCamera();paintSnapshot();return;}
-  if(id==='callRoute'){S.route=target.value;S.callSchool='';S.callStop='';stopCamera();paintSnapshot();return;}
+  if(id==='callDirection'){S.sentido=target.value;discardScanner();paintSnapshot();return;}
+  if(id==='callRoute'){S.route=target.value;S.callSchool='';S.callStop='';discardScanner();paintSnapshot();return;}
   if(id==='callSchool'){S.callSchool=target.value;paintSnapshot();return;}
   if(id==='callStop'){S.callStop=target.value;paintSnapshot();return;}
-  if(id==='callDay'){S.day=target.value||todayLocal();stopCamera();load(true);return;}
+  if(id==='callDay'){S.day=target.value||todayLocal();discardScanner();load(true);return;}
   if(target.dataset.cascade&&S.modal){
     const form=$('modalForm');if(!form)return;
     const draft={...S.modal.draft,...formData(form)};
