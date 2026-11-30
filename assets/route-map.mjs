@@ -105,6 +105,7 @@ export function mountRouteMap(root, initialData, workspace, {
   let data = initialData, map, layers, resize, request, disposed = false;
   let routeId = '', schoolId = '', direction = 'out', selected = 0, placing = false;
   let persistenceRequest, drag, readFailed = false, expandedMap = false;
+  let backgroundRequest, backgroundTimer, backgroundQueued = false, notificationTimer;
   let imported, importing, linkingTrack = false;
   const saved = new Map();
   const undo = new Map();
@@ -125,7 +126,22 @@ export function mountRouteMap(root, initialData, workspace, {
   const selection = () => ({ routeId, direction, schoolScope: scope() });
   const get = selector => root.querySelector(selector);
   const tell = message => { get('.rm-status').textContent = message; };
-  const closePersistence = () => { persistenceRequest?.abort(); persistenceRequest = undefined; };
+  const closePersistence = () => {
+    persistenceRequest?.abort();
+    backgroundRequest?.abort();
+    persistenceRequest = backgroundRequest = undefined;
+    clearTimeout(backgroundTimer);
+    backgroundQueued = false;
+  };
+  const planState = result => {
+    const stored = canEdit() || result.plan?.status === 'validated' ? result.plan : null;
+    return {
+      plan: stored, revision: stored?.revision || 0, status: stored?.status || 'draft',
+      road: stored?.road || null, journeys: stored?.journeys ?? 1,
+      observedSeconds: stored?.observedSeconds ?? null, coordinates: result.coordinates,
+      metrics: result.metrics || {}, corrections: [], etag: result.etag,
+    };
+  };
   const draft = ({ points, road, status, journeys, observedSeconds, corrections }) =>
     ({ points, road, status, journeys, observedSeconds, corrections });
 
@@ -154,13 +170,7 @@ export function mountRouteMap(root, initialData, workspace, {
     try {
       const result = await gateway('read', selection(), controller.signal);
       if (persistenceRequest !== controller || disposed) return;
-      const stored = canEdit() || result.plan?.status === 'validated' ? result.plan : null;
-      const state = {
-        plan: stored, revision: stored?.revision || 0, status: stored?.status || 'draft',
-        road: stored?.road || null, journeys: stored?.journeys ?? 1,
-        observedSeconds: stored?.observedSeconds ?? null, coordinates: result.coordinates,
-        metrics: result.metrics || {}, corrections: [],
-      };
+      const state = planState(result);
       if (refresh) { workspace.pending.delete(id); undo.delete(id); }
       if (pending?.revision === state.revision) {
         Object.assign(state, draft(pending));
@@ -169,7 +179,7 @@ export function mountRouteMap(root, initialData, workspace, {
       saved.set(id, state);
       tell(pending && pending.revision !== state.revision
         ? 'Outra sessão salvou uma revisão enquanto este rascunho estava aberto. Foi carregada a versão do servidor.'
-        : stored ? '' : canEdit() ? 'Ainda não há percurso salvo. Selecione um ponto ou escola existente para informar a localização.' : unconfigured);
+        : state.plan ? '' : canEdit() ? 'Ainda não há percurso salvo. Selecione um ponto ou escola existente para informar a localização.' : unconfigured);
     } catch (error) {
       if (!disposed && persistenceRequest === controller) {
         readFailed = true;
@@ -180,6 +190,67 @@ export function mountRouteMap(root, initialData, workspace, {
         persistenceRequest = undefined;
         render();
         fit();
+        if (backgroundQueued) refreshValidated();
+      }
+    }
+  }
+
+  function refreshValidated() {
+    // The administrative editor retains its revision, including saved drafts.
+    if (disposed || canEdit() || !gateway || !route()) return;
+    backgroundQueued = true;
+    if (persistenceRequest || backgroundRequest) return;
+    clearTimeout(backgroundTimer);
+    backgroundTimer = setTimeout(readValidated, 160);
+  }
+
+  async function readValidated() {
+    if (disposed || persistenceRequest || backgroundRequest || !route()) return;
+    backgroundQueued = false;
+    const id = key();
+    const prior = entry();
+    const controller = new AbortController();
+    backgroundRequest = controller;
+    const current = () => !disposed && backgroundRequest === controller && key() === id;
+    try {
+      const result = await gateway('read', { ...selection(), etag: prior?.etag }, controller.signal);
+      if (!current() || result.unchanged || (result.etag && result.etag === prior?.etag)) return;
+      const next = planState(result);
+      const changedRevision = prior?.revision !== next.revision;
+      const geometryChanged = changedRevision
+        || JSON.stringify(prior?.road) !== JSON.stringify(next.road)
+        || JSON.stringify(prior?.plan?.waypoints) !== JSON.stringify(next.plan?.waypoints);
+      const focused = document.activeElement?.closest('[data-rm-index]');
+      const point = focused && root.contains(focused) ? plan()[Number(focused.dataset.rmIndex)] : null;
+      saved.set(id, next);
+      readFailed = false;
+      tell(next.plan ? '' : unconfigured);
+      render(geometryChanged);
+      if (point) {
+        const index = plan().findIndex(item => item.id === point.id && item.kind === point.kind);
+        if (index >= 0) get('[data-rm-index="' + index + '"]')?.focus({ preventScroll: true });
+      }
+      if (!prior?.plan && next.plan) fit();
+      if (next.plan && changedRevision) {
+        const status = get('.rm-map-feedback');
+        const message = 'Percurso atualizado pela Secretaria.';
+        status.textContent = message;
+        clearTimeout(notificationTimer);
+        notificationTimer = setTimeout(() => {
+          if (status.textContent === message) status.textContent = '';
+        }, 4000);
+      }
+    } catch (error) {
+      if (!current()) return;
+      if (error.code === '42501' || error.code === '28000' || error.status === 401 || error.status === 403) {
+        saved.delete(id);
+        tell('Percurso indisponível para este acesso.');
+        render();
+      }
+    } finally {
+      if (current()) {
+        backgroundRequest = undefined;
+        if (backgroundQueued) refreshValidated();
       }
     }
   }
@@ -1213,6 +1284,7 @@ export function mountRouteMap(root, initialData, workspace, {
   openMap();
   void readPlan();
   return {
+    refreshValidated,
     update(next) {
       if (JSON.stringify(next) === JSON.stringify(data)) return;
       stopRequest();
@@ -1227,6 +1299,7 @@ export function mountRouteMap(root, initialData, workspace, {
     },
     destroy() {
       disposed = true; stopRequest(); closePersistence(); events.abort(); resize?.disconnect(); map?.remove();
+      clearTimeout(notificationTimer);
       if (document.fullscreenElement === get('.rm-map-area')) void document.exitFullscreen().catch(() => {});
     },
   };

@@ -6,7 +6,8 @@
  */
 const ROTAS_CONFIG = Object.freeze({
   supabaseUrl: "https://nopuzcrkrserlppxhcop.supabase.co",
-  supabasePublishableKey: "sb_publishable_D2p0OxJxt9UhT4E1WLYWpg_vbCHqdEr"
+  supabasePublishableKey: "sb_publishable_D2p0OxJxt9UhT4E1WLYWpg_vbCHqdEr",
+  routeMapSync: true
 });
 
 (function () {
@@ -30,7 +31,7 @@ function loginEmail(email) {
   return value;
 }
 
-async function createBackend(url, publicKey) {
+async function createBackend(url, publicKey, mapSync = false) {
   const client = createClient(url, publicKey, {
     auth: { storage: window.sessionStorage, storageKey: 'rotas_auth', persistSession: true, autoRefreshToken: true, detectSessionInUrl: false }
   });
@@ -80,10 +81,19 @@ async function createBackend(url, publicKey) {
     let needsCatchUp = false;
     next.on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'sync_state' }, () => {
       if (isCurrent()) emit('rotas:changed');
-    }).subscribe(status => {
+    });
+    let lastMapRevision;
+    if (mapSync) next.on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'map_sync_state' }, event => {
+      const revision = event.new?.revision;
+      if (!isCurrent() || revision == null || revision === lastMapRevision) return;
+      lastMapRevision = revision;
+      emit('rotas:map-changed');
+    });
+    next.subscribe(status => {
       if (!isCurrent()) return;
       if (status !== 'SUBSCRIBED') { needsCatchUp = true; return; }
       if (needsCatchUp) emit('rotas:changed');
+      if (mapSync) emit('rotas:map-changed');
       needsCatchUp = true;
     });
   }
@@ -172,10 +182,12 @@ async function createBackend(url, publicKey) {
     else signal.addEventListener('abort', abort, { once: true });
     const timer = setTimeout(abort, 15000);
     try {
-      const { data, error } = await client.rpc('rotas_map', { action, payload }).abortSignal(controller.signal);
+      const conditional = mapSync && action === 'read';
+      const { data, error, status } = await client.rpc(conditional ? 'rotas_map_read_v2' : 'rotas_map',
+        conditional ? { payload } : { action, payload }).abortSignal(controller.signal);
       if (error) {
         if (error.code === 'PGRST202') throw Error('O armazenamento de percursos ainda não está disponível.');
-        throw Error(errorMessage(error));
+        throw Object.assign(Error(errorMessage(error)), { code: error.code, status });
       }
       return data;
     } finally {
@@ -237,7 +249,7 @@ async function initializeRotas() {
     const url = String(runtime.supabaseUrl || '').trim();
     const key = String(runtime.supabasePublishableKey || '').trim();
     if (!url || !key || /SEU-PROJETO|SUA_CHAVE/.test(url + key)) throw Error('A conexão do sistema ainda precisa ser configurada pela administração.');
-    window.rotasBackend = await createBackend(url, key);
+    window.rotasBackend = await createBackend(url, key, runtime.routeMapSync === true);
     startRotasInterface();
   } catch (error) {
     status.textContent = error.message || 'Não foi possível abrir o sistema. Tente novamente.';
@@ -399,6 +411,7 @@ function canManageStudent(student){
 function canEditRoute(route){return Boolean(route&&(role()==='secretaria'||(role()==='escola'&&!route.compartilhada)));}
 function canSee(name){if(name==='profile')return role()==='monitor';if(name==='routeMap')return ['secretaria','escola','monitor'].includes(role());if(name==='users'||name==='schools')return role()==='secretaria';if(role()==='monitor')return ['dashboard','students','attendance','reports'].includes(name);return true;}
 let routeMapRoot, routeMapInstance, routeMapWorkspace, routeMapContext;
+window.addEventListener('rotas:map-changed',()=>routeMapInstance?.refreshValidated());
 function disposeRouteMap(){
   routeMapInstance?.destroy();
   routeMapInstance=undefined;
@@ -434,7 +447,7 @@ function syncRouteMap(){
     retry.hidden=true;
     status.textContent='Carregando mapa…';
     try{
-      const module=await import(new URL('route-map.mjs?v=10',assetsBase).href);
+      const module=await import(new URL('route-map.mjs?v=11',assetsBase).href);
       if(routeMapRoot!==root||!root.isConnected)return;
       routeMapWorkspace??=module.createWorkspace();
       routeMapInstance=module.mountRouteMap(root,routeMapData(),routeMapWorkspace,{
