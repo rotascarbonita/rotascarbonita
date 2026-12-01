@@ -293,7 +293,7 @@ const S={token:window.rotasBackend.hasSession()?'authenticated':'',data:null,vie
 const LABEL={profile:'Perfil',dashboard:'Visão geral',students:'Estudantes',schools:'Escolas',classes:'Turmas',routes:'Rotas',stops:'Pontos',routeMap:'Mapa de Rotas',attendance:'Chamada',users:'Acessos',reports:'Relatórios'};
 const MONITOR_DOCK=[['dashboard','home'],['students','people'],['reports','chart'],['profile','person']];
 const TYPE={student:'Estudante',school:'Escola',class:'Turma',route:'Rota',stop:'Ponto',user:'Usuário'};
-const NAV=[['dashboard','home'],['students','people'],['schools','school'],['routes','route'],['stops','pin'],['routeMap','pin'],['attendance','checklist'],['reports','chart'],['users','lock']];
+const NAV=[['dashboard','home'],['students','people'],['schools','school'],['routes','route'],['stops','pin'],['routeMap','map'],['attendance','checklist'],['reports','chart'],['users','lock']];
 const $=id=>document.getElementById(id);
 const E=x=>String(x===undefined||x===null?'':x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const a=(k)=>S.data?(S.data[k]||[]):[];
@@ -490,7 +490,7 @@ function syncRouteMap(){
     retry.hidden=true;
     status.textContent='Carregando mapa…';
     try{
-      const module=await import(new URL('route-map.mjs?v=11',assetsBase).href);
+      const module=await import(new URL('route-map.mjs?v=11&css=10',assetsBase).href);
       if(routeMapRoot!==root||!root.isConnected)return;
       routeMapWorkspace??=module.createWorkspace();
       routeMapInstance=module.mountRouteMap(root,routeMapData(),routeMapWorkspace,{
@@ -696,7 +696,7 @@ function visibleMonitorDock(){
 function measureDockClearance(){
   const dock=visibleMonitorDock();
   if(dock)document.documentElement.style.setProperty('--measured-dock-clearance',
-    Math.ceil(window.innerHeight-dock.getBoundingClientRect().top+8)+'px');
+    Math.ceil(dock.parentElement.getBoundingClientRect().height+8)+'px');
 }
 const dockSizeObserver=new ResizeObserver(measureDockClearance);
 window.addEventListener('resize',measureDockClearance);
@@ -893,7 +893,7 @@ function monitorProfile(){
         <div><strong>${E(user().nome)}</strong><p>Monitor de transporte</p></div>
       </div>
       <div class="monitor-profile-actions">
-        <button class="btn" type="button" data-act="nav" data-view="routeMap">${icon('pin')} Mapa de Rotas</button>
+        <button class="btn" type="button" data-act="nav" data-view="routeMap">${icon('map')} Mapa de Rotas</button>
         <button class="btn" type="button" data-act="password">${icon('lock')} Alterar senha</button>
         <button class="btn danger" type="button" data-act="logout">${icon('logout')} Sair</button>
       </div>
@@ -949,7 +949,7 @@ function studentFilterOptions(){
     ['filterSchool','Todas as escolas',a('schools'),f.school],
     ['filterRoute','Todas as rotas',routes,f.route],
     ['filterStop','Todos os pontos',stops,f.stop],
-    ...(S.view==='students'?[['filterShift','Todos os turnos',STUDENT_SHIFTS.map(([id,nome])=>({id,nome})),f.shift||'']]:[])
+    ...(S.view==='students'?[['filterShift','Todos',STUDENT_SHIFTS.map(([id,nome])=>({id,nome})),f.shift||'']]:[])
   ];
 }
 function filterOptions(label,items,value){return `<option value="">${label}</option>${options(items,value)}`;}
@@ -991,13 +991,13 @@ function updateStudentResults(){
 function filtersHtml(){
   const admin=canEdit();
   const title=admin?'Filtrar estudantes':'Encontre estudantes rapidamente';
-  const searchLabel=admin?'<label class="filter-label" for="searchStudents">Buscar estudante</label>':'';
+  const searchLabel='<label class="filter-label" for="searchStudents">Buscar estudante</label>';
   const selectors=studentFilterOptions().map(([id,label,items,value],index)=>{
     const name=['Escola','Rota','Ponto','Turno'][index];
     const select=`<select class="control" id="${id}" aria-label="Filtrar ${name.toLowerCase()}">${filterOptions(label,items,value)}</select>`;
-    return admin?`<div><label class="filter-label" for="${id}">${name}</label>${select}</div>`:select;
+    return `<div><label class="filter-label" for="${id}">${name}</label>${select}</div>`;
   }).join('');
-  return `<div class="panel" id="studentFilters"><div class="panel-head"><div><h2 class="panel-title">${title}</h2><div class="panel-sub">${admin?'Filtre por escola, rota e ponto.':'Combine escola, rota e ponto para refinar sua busca.'}</div></div><button class="btn small" data-act="resetFilters">Limpar filtros</button></div><div class="filters"><div>${searchLabel}<div class="search"><input class="control" id="searchStudents" aria-label="Buscar estudante" value="${E(S.filters.search)}" placeholder="${admin?'Nome, turma ou código do crachá':'Buscar por nome ou código RC do crachá…'}" autocomplete="off"></div></div>
+  return `<div class="panel" id="studentFilters"><div class="panel-head"><div><h2 class="panel-title">${title}</h2></div><button class="btn small" data-act="resetFilters">Limpar filtros</button></div><div class="filters"><div>${searchLabel}<div class="search"><input class="control" id="searchStudents" aria-label="Buscar estudante" value="${E(S.filters.search)}" placeholder="${admin?'Nome, turma ou crachá':'Nome ou código do crachá'}" autocomplete="off"></div></div>
   ${selectors}
   ${role()==='secretaria'&&S.view==='students'?`<div><label class="filter-label" for="f_archiveStatus">Situação</label>
     <select class="control" id="f_archiveStatus">${options([{id:'active',nome:'Ativos'},{id:'archived',nome:'Arquivados'},{id:'all',nome:'Todos'}],archiveView())}</select></div>` : ''}
@@ -1163,7 +1163,7 @@ function listScreen(type,key){
     const merge=allowMerge&&isActive(item)?`<button class="btn small" data-act="mergeRoutes" data-id="${E(item.id)}">Unificar</button>`:'';
     return `<div class="list-row">${type==='route'?'':`<div class="list-number">${String(index+1).padStart(2,'0')}</div>`}<div class="list-main"><b>${E(item.nome)}</b><small>${E(subtitles(type,item))}</small></div><div class="list-actions">${routeAction}${editable?`<button class="btn small" data-act="edit" data-type="${type}" data-id="${E(item.id)}">Editar</button>${merge}${isActive(item)?`<button class="btn small danger" data-act="disable" data-type="${type}" data-id="${E(item.id)}">Desativar</button>`:''}`:''}</div></div>`;
   });
-  return hero(title,desc,allowAdd?plus(type):'')+`<div class="panel"><div class="panel-head"><div><div class="panel-title">${title}</div><div class="panel-sub">${data.filter(isActive).length} registros ativos</div></div><button class="btn small" data-act="export" data-what="${key}">Baixar CSV</button></div>${rows.length?`<div class="rows">${rows.join('')}</div>`:empty('Nenhum registro','Crie o primeiro cadastro para esta seção.')}</div>`;
+  return hero(title,desc,allowAdd?plus(type):'')+`<div class="panel catalog-panel"><div class="panel-head"><div><div class="panel-title">${title}</div><div class="panel-sub">${data.filter(isActive).length} registros ativos</div></div><button class="btn small" data-act="export" data-what="${key}">Baixar CSV</button></div>${rows.length?`<div class="rows">${rows.join('')}</div>`:empty('Nenhum registro','Crie o primeiro cadastro para esta seção.')}</div>`;
 }
 const ICONS={
   trash:'<path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5"/>',
@@ -1174,6 +1174,7 @@ const ICONS={
   school:'<path d="M3 20h18M5 20V10l7-6 7 6v10M10 20v-5h4v5M12 10v.01"/>',
   classes:'<rect x="5" y="4" width="14" height="16" rx="2"/><path d="M9 8h6m-6 4h6m-6 4h3"/>',
   route:'<circle cx="5" cy="17" r="2"/><circle cx="19" cy="7" r="2"/><path d="M7 17h8a3 3 0 0 0 0-6H9a2 2 0 1 1 0-4h8"/>',
+  map:'<path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3V6Zm6-3v15m6-12v15"/>',
   pin:'<path d="M19 10c0 5-7 10-7 10S5 15 5 10a7 7 0 1 1 14 0Z"/><circle cx="12" cy="10" r="2"/>',
   checklist:'<rect x="5" y="4" width="14" height="16" rx="2"/><path d="m8 10 1 1 2-2m2 2h3m-8 4 1 1 2-2m2 2h3"/>',
   chart:'<path d="M4 4v16h16M8 16v-4m4 4V7m4 9v-6"/>',
@@ -1318,14 +1319,14 @@ function attendanceScreen(){
   const route=chooseRoute(routes);
   const editable=canManageDay(route,S.day);
   const {schools,schoolId,calls,schoolOf,items,points,stopId}=attendanceRoster(route);
-  const schoolFilter=schools.length>1?`<div class="boarding-route"><label for="callSchool">Escola</label><select class="control" id="callSchool"><option value="">Todas as escolas</option>${options(schools,schoolId)}</select></div>`:'';
+  const schoolFilter=schools.length>1?`<div class="boarding-route"><label for="callSchool">Escola</label><select class="control" id="callSchool"><option value="">Todas</option>${options(schools,schoolId)}</select></div>`:'';
   const present=items.filter(s=>calls.get(s.id)?.status==='PRESENTE').length;
   const absent=items.filter(s=>calls.get(s.id)?.status==='AUSENTE').length;
   const groups=schoolGroups(items,schoolOf);
   const row=s=>{
     const call=calls.get(s.id),status=call?.status||'PENDENTE',time=timeHuman(call?.registradoEm);
     const source={QR:'QR lido',CODIGO:'Código digitado',MANUAL:'Chamada manual'}[call?.origem];
-    return `<div class="call-row"><div class="student-avatar">${E(initials(s.nome))}</div><div class="list-main"><b>${E(s.nome)}</b><small>${s.crachaCodigo?E(s.crachaCodigo)+' · ':''}${E(val('stops',call?call.pontoId:s.pontoId))}${source?' · '+source:''}${time?' · '+E(time):''}</small></div><span class="call-status ${E(status)}">${E({PRESENTE:'Presente',AUSENTE:'Ausente',PENDENTE:'Não registrado'}[status]||status)}</span>${editable&&!call?`<button class="btn small" data-act="mark" data-id="${E(s.id)}" data-status="PRESENTE">✓ Presente</button><button class="btn small" data-act="mark" data-id="${E(s.id)}" data-status="AUSENTE">Ausente</button>`:''}</div>`;
+    return `<div class="call-row"><div class="student-avatar">${E(initials(s.nome))}</div><div class="list-main"><b>${E(s.nome)}</b><small>${s.crachaCodigo?E(s.crachaCodigo)+' · ':''}${E(val('stops',call?call.pontoId:s.pontoId))}${source?' · '+source:''}${time?' · '+E(time):''}</small></div><span class="call-status ${E(status)}">${E({PRESENTE:'Presente',AUSENTE:'Ausente',PENDENTE:'Não registrado'}[status]||status)}</span>${editable&&!call?`<div class="call-actions"><button class="btn small" data-act="mark" data-id="${E(s.id)}" data-status="PRESENTE">✓ Presente</button><button class="btn small" data-act="mark" data-id="${E(s.id)}" data-status="AUSENTE">Ausente</button></div>`:''}</div>`;
   };
   return hero('Chamada do transporte','Confira os embarques por escola, data, rota e sentido.')+
     `<section class="panel attendance-panel"><div class="attendance-tools ${schoolFilter?'with-school-filter':''}">
@@ -1338,8 +1339,8 @@ function attendanceScreen(){
     ${role()!=='escola'?`<div class="attendance-scan">${boardingActions(route,S.day)}${routeDayButton(route,S.day)}</div>`:''}</section>
     ${routePointsPanel(route)}
     ${role()!=='escola'&&route?absencePanel(route.id,schoolId):''}
-    <div class="panel"><div class="panel-head"><div><div class="panel-title">Lista de chamada</div><div class="panel-sub">${items.length} estudantes · ${DIRECTION[S.sentido]}${route?' · '+E(route.nome)+' · '+dateHuman(S.day):''}${stopId?' · '+E(val('stops',stopId)):''}</div></div>${route?'<button class="btn small" data-act="export" data-what="calls">↓ CSV</button>':''}</div>
-    ${route?`<div class="tip"><b>${present}</b> presentes · <b>${absent}</b> ausentes · <b>${items.length-present-absent}</b> aguardando registro</div>`:''}
+    <div class="panel call-roster"><div class="panel-head"><div><div class="panel-title">Lista de chamada</div><div class="panel-sub">${items.length} estudantes · ${DIRECTION[S.sentido]}${route?' · '+E(route.nome)+' · '+dateHuman(S.day):''}${stopId?' · '+E(val('stops',stopId)):''}</div></div>${route?'<button class="btn small" data-act="export" data-what="calls">↓ CSV</button>':''}</div>
+    ${route?`<div class="tip call-summary"><b>${present}</b> presentes · <b>${absent}</b> ausentes · <b>${items.length-present-absent}</b> aguardando registro</div>`:''}
     ${groups.length?groups.map(([id,students])=>`<section class="school-roster">${schoolGroupHeading(id,students.length)}${students.map(row).join('')}</section>`).join(''):
       empty(route?'Nenhum estudante nesta lista':'Selecione uma rota',route?'Confira os filtros de escola e ponto e os vínculos dos estudantes.':'Escolha uma rota para conferir a chamada.')}</div>`;
 }
@@ -1391,7 +1392,7 @@ function reportsScreen(){
   return hero('Relatórios e impressão','Acompanhe os totais por rota e por escola.')+stats()+`
     <div class="panel report-panel"><div class="panel-head"><h2 class="panel-title" id="routeReportTitle">Consolidado por rota</h2>
       <button class="btn small report-export" data-act="export" data-what="routesSummary">Baixar CSV</button></div>
-      ${reportTable('routeReportTitle','<th>Rota</th><th>Total de estudantes ativos</th><th>Estudantes por escola</th><th>Pontos</th>',rows)}</div>
+      ${reportTable('routeReportTitle','<th>Rota</th><th>Estudantes ativos</th><th>Estudantes por escola</th><th>Pontos</th>',rows)}</div>
     <div class="panel"><div class="panel-head"><div><div class="panel-title">Aguardando definição de rota</div><div class="panel-sub">${pending.length} estudantes sem rota</div></div></div>
       ${pending.length?pending.map(s=>`<div class="list-row"><div class="list-main"><b>${E(s.nome)}</b><small>${E(val('schools',s.escolaId))} · ${E(val('classes',s.turmaId))}</small></div></div>`).join(''):empty('Todos os estudantes estão vinculados','Não há pendências de rota entre os estudantes visíveis.')}</div>
     ${role()==='secretaria'?`<div class="panel report-panel"><div class="panel-head"><div><h2 class="panel-title" id="auditReportTitle">Histórico recente de alterações</h2><div class="panel-sub">Últimos 80 eventos registrados</div></div></div>
@@ -1401,7 +1402,7 @@ function usersScreen(){
   const users=a('users');
   return hero('Usuários e acessos','Gerencie as contas e as rotas vinculadas aos monitores.',`<button class="btn primary" data-act="new" data-type="user">＋ Novo usuário</button>${S.year==='2026'?'<button class="btn" data-act="monitorSetup">Configurar Leites e Simão</button>':''}<button class="btn" data-act="newYear">＋ Ano letivo</button>`)+
     `<div class="tip">Cada monitor pode ter até duas rotas por ano letivo. Uma mesma rota pode ter vários monitores, cada um com seu próprio acesso, trabalhando ao mesmo tempo. Sair de um acesso não desconecta os demais. A escola acessa somente seus próprios registros.</div>
-    <div class="panel"><div class="panel-head"><div><div class="panel-title">Contas cadastradas</div><div class="panel-sub">${users.length} usuários</div></div><button class="btn small" data-act="export" data-what="users">↓ CSV</button></div>
+    <div class="panel catalog-panel"><div class="panel-head"><div><div class="panel-title">Contas cadastradas</div><div class="panel-sub">${users.length} usuários</div></div><button class="btn small" data-act="export" data-what="users">Baixar CSV</button></div>
     <div class="rows">${users.map(u=>{
       const monitor=u.perfil==='monitor';
       const names=a('assignments').filter(item=>item.usuarioId===u.id).map(item=>find('routes',item.rotaId)).filter(isActive).map(r=>r.nome);
@@ -1637,7 +1638,7 @@ function modalHtml(){const m=S.modal;if(!m)return '';let body='',title='',sub=''
     title='Excluir aluno';sub=m.studentName;
     const other=m.reason==='outro';
     body=`<form id="modalForm" data-form="archiveStudent">
-      <p>O cadastro sairá das listas ativas. O histórico de presenças será mantido.</p>
+      <p class="destructive-notice"><strong>O cadastro sairá das listas ativas.</strong> O histórico de presenças será mantido.</p>
       ${selectField('reason','Motivo',ARCHIVE_STUDENT_REASONS.map(([id,nome])=>({id,nome})),m.reason,'Selecione um motivo','required')}
       <div class="field" id="archiveStudentDescription" ${other?'':'hidden'}>
         <label for="archiveDescription">Descrição do motivo (obrigatória)</label>
@@ -1720,7 +1721,7 @@ title='Novo ano letivo';sub='Os estudantes antigos permanecem no histórico. Cad
       body=`<form id="modalForm" data-form="${E(type)}"${adminForm()?' class="admin-form"':''}>${requirements}<div class="form-grid">${body}</div>${modalActions(false,submit)}</form>`;
     }
   }
-  return `<div class="modal-mask" data-act="overlay"><div class="modal ${m.type==='studentImport'?'import-modal':['scanner','absence','routeDay','assign','monitorSetup'].includes(m.type)?'transport-modal':''}" role="dialog" aria-modal="true" aria-labelledby="modalTitle"><div class="modal-head"><div><h2 id="modalTitle" tabindex="-1">${E(title)}</h2><p>${E(sub)}</p></div>${m.mandatory?'':`<button class="icon-btn" data-act="closeModal" type="button" aria-label="Fechar">${icon('close')}</button>`}</div>${body}</div></div>`;
+  return `<div class="modal-mask" data-act="overlay"><div class="modal ${['scanner','replaceBadge'].includes(m.type)?'':'form-dialog'} ${m.type==='studentImport'?'import-modal':['scanner','absence','routeDay','assign','monitorSetup'].includes(m.type)?'transport-modal':''}" role="dialog" aria-modal="true" aria-labelledby="modalTitle"><div class="modal-head"><div><h2 id="modalTitle" tabindex="-1">${E(title)}</h2><p>${E(sub)}</p></div>${m.mandatory?'':`<button class="icon-btn" data-act="closeModal" type="button" aria-label="Fechar">${icon('close')}</button>`}</div>${body}</div></div>`;
 }
 function modalActions(mandatory=false,label='Salvar alterações'){return `<div class="modal-actions">${mandatory?'<button class="btn ghost" type="button" data-act="logout">← Voltar ao login</button>':'<button class="btn" type="button" data-act="closeModal">Cancelar</button>'}<button class="btn primary" type="submit" ${S.busy?'disabled aria-busy="true"':''}>${S.busy?'Salvando…':label}</button></div>`;}
 function csvCell(value){
@@ -2627,6 +2628,20 @@ document.addEventListener('keydown',e=>{
       stops[next].focus();
     }
     return;
+  }
+  if(e.key==='Tab'&&S.modal&&!closingDialog){
+    const dialog=document.querySelector('.form-dialog');
+    if(dialog){
+      const controls=[...dialog.querySelectorAll('button, input, select, textarea, a[href], summary, [tabindex]')]
+        .filter(control=>control.tabIndex>=0&&!control.matches(':disabled')&&control.getClientRects().length&&
+          !control.closest('[inert]')&&(!control.closest('details:not([open])')||control.matches('details > summary')));
+      const first=controls[0], last=controls.at(-1), active=document.activeElement;
+      const fromTitle=active===$('modalTitle');
+      if(!first||!dialog.contains(active)||(e.shiftKey&&(active===first||fromTitle))||(!e.shiftKey&&active===last)){
+        e.preventDefault();
+        (e.shiftKey?last||$('modalTitle'):first||$('modalTitle'))?.focus();
+      }
+    }
   }
   if(e.key!=='Escape'||closingDialog)return;
   if(S.modal&&!S.modal.mandatory)closeModal().catch(warn);

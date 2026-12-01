@@ -64,7 +64,7 @@ function asset(path, type) {
 async function leaflet() {
   library ??= Promise.allSettled([
     asset('./leaflet/leaflet.css', 'link'),
-    asset('./route-map.css?v=9', 'link'),
+    asset('./route-map.css?v=10', 'link'),
     asset('./leaflet/leaflet.js', 'script'),
   ]).then(results => {
     if (results.some(item => item.status === 'rejected') || !window.L) {
