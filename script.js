@@ -585,7 +585,7 @@ function render(){
   }
   const monitor=role()==='monitor';
   if(!S.view||!canSee(S.view)){
-    S.view=monitor?'attendance':'dashboard';
+    S.view='dashboard';
   }
   if(monitor){
     syncMonitorDock(reactDock,fallbackDock);
@@ -608,11 +608,13 @@ function render(){
   renderedView=S.view;
   renderedMenu=S.menu;
   const cardLists=[];
+  const showCallShortcut=monitor&&S.view!=='attendance'&&
+    (S.view!=='dashboard'||!a('routes').some(isActive));
   app.innerHTML=`<div class="shell${monitor?' monitor-shell':' admin-shell'}${S.menu?' menu-open':''}${openingMenu?' menu-enter':''}${openingDialog?' dialog-enter':''}">
     <div class="topbar" ${dialogOpen}>
       <div class="topbar-context">
         <button id="portalMenu" class="icon-btn mobile-menu" type="button" data-act="menu" aria-label="Menu de navegação" aria-controls="portalNav" aria-expanded="${S.menu}">${icon('menu')}</button>
-        ${monitor&&S.view!=='attendance'?'<button type="button" class="btn monitor-call-shortcut" data-act="todayCalls">'+icon('checklist')+' Chamada</button>':''}
+        ${showCallShortcut?'<button type="button" class="btn monitor-call-shortcut" data-act="todayCalls">'+icon('checklist')+' Chamada</button>':''}
         <div class="crumb"><span class="crumb-prefix">Transporte escolar ${icon('chevron')}</span><strong>${E(LABEL[S.view])}</strong></div>
       </div>
       <div class="topright">
@@ -903,9 +905,8 @@ function loginHtml(){
   return `<main class="auth-bg" id="conteudo" tabindex="-1">
     <div class="auth-layout">
       <section class="auth-intro" aria-labelledby="loginTitle">
-        <p class="eyebrow">Rede municipal de ensino</p>
-        <h1 id="loginTitle">Gestão do transporte escolar</h1>
-        <p>Acompanhe as rotas, os embarques e a frequência dos estudantes da rede municipal.</p>
+        <h1 id="loginTitle">Transporte escolar de Carbonita</h1>
+        <p>Consulte suas rotas e acompanhe os embarques dos estudantes.</p>
         <svg class="auth-route-art" viewBox="0 0 440 132" fill="none" aria-hidden="true">
           <path d="M18 103h101c29 0 36-11 51-31l5-7c13-18 25-27 49-27h173" stroke="currentColor" stroke-width="3" stroke-dasharray="3 9" stroke-linecap="round"/>
           <circle cx="18" cy="103" r="10" stroke="currentColor" stroke-width="2"/>
@@ -916,7 +917,7 @@ function loginHtml(){
       </section>
       <section class="auth-card" aria-labelledby="accessTitle">
         <span class="auth-lock">${icon('lock')}</span>
-        <h2 id="accessTitle">Acesse sua conta</h2>
+        <h2 id="accessTitle">Entrar no aplicativo</h2>
         <p class="auth-sub">Use seu e-mail cadastrado e sua senha.</p>
         <form id="loginForm" aria-busy="${S.busy}">
           <div class="field"><label for="email">E-mail</label><input id="email" name="email" type="email" inputmode="email" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="voce@exemplo.com" maxlength="254" required></div>
@@ -1230,14 +1231,14 @@ function routeDayButton(route,day){
 }
 function boardingActions(route,day){
   const available=canManageDay(route,day)&&day===todayLocal();
-  let hint='Toque no sentido da viagem para abrir a câmera.';
+  let hint='Escolha ida ou volta para abrir a câmera e ler o crachá.';
   if(!route)hint='Selecione a rota para começar.';
   else if(!isActive(route))hint='Selecione uma rota ativa para registrar embarques.';
   else if(S.year!==todayLocal().slice(0,4))hint='Selecione o ano letivo atual para registrar embarques.';
   else if(!available)hint='Selecione a data de hoje para registrar embarques.';
   return `<div class="boarding-actions"><div class="boarding-directions">${Object.keys(DIRECTION).map(direction=>`
     <button type="button" class="direction-btn direction-${direction.toLowerCase()}" data-act="scan" data-direction="${direction}" aria-describedby="boardingHint" ${available?'':'disabled'}>
-      <span class="direction-icon">${icon(direction==='IDA'?'graduation':'home')}</span><span><strong>${DIRECTION[direction]}</strong><small aria-hidden="true">${direction==='IDA'?'Ida':'Volta'}</small></span>
+      <span class="direction-icon">${icon(direction==='IDA'?'graduation':'home')}</span><span><strong>${direction==='IDA'?'Ida':'Volta'}</strong><small>${direction==='IDA'?'Para a escola':'Para casa'}</small></span>
       <span class="direction-arrow">${icon('chevron')}</span>
     </button>`).join('')}</div><p class="boarding-hint" id="boardingHint">${hint}</p></div>`;
 }
@@ -1280,19 +1281,19 @@ function monitorDashboard(){
     .map(shift=>shiftLabels.get(String(shift??'').trim().normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase())).filter(Boolean))];
   return `<div class="monitor-home">
     <header class="monitor-heading">
-      <time datetime="${day}">${dateHuman(day)}</time>
-      <h1>Embarques de hoje</h1>
+      <div><time datetime="${day}">${dateHuman(day)}</time><h1>Embarques de hoje</h1></div>
+      <span class="monitor-heading-icon" aria-hidden="true">${icon('route')}</span>
     </header>
     ${routes.length?`<div class="monitor-grid">
       <section class="panel boarding-panel" aria-labelledby="boardingTitle">
+        <h2 class="panel-title" id="boardingTitle">Registrar embarque</h2>
         <div class="monitor-route-context">
           ${routePicker(routes,route,true)}
           ${shifts.length?`<span class="monitor-shift">${shifts.join(' e ')}</span>`:''}
         </div>
-        <h2 class="panel-title" id="boardingTitle">Registrar embarque</h2>
         ${boardingActions(route,day)}
+        <button class="btn boarding-list-link" type="button" data-act="todayCalls">${icon('checklist')} Ver lista de chamada ${icon('chevron')}</button>
         ${latestBoarding(route,day)}
-        <button class="btn boarding-list-link" type="button" data-act="todayCalls">Ver lista de chamada ${icon('chevron')}</button>
         ${routeDayButton(route,day)}
       </section>
       ${absencePanel()}
@@ -1328,7 +1329,7 @@ function attendanceScreen(){
     const source={QR:'QR lido',CODIGO:'Código digitado',MANUAL:'Chamada manual'}[call?.origem];
     return `<div class="call-row"><div class="student-avatar">${E(initials(s.nome))}</div><div class="list-main"><b>${E(s.nome)}</b><small>${s.crachaCodigo?E(s.crachaCodigo)+' · ':''}${E(val('stops',call?call.pontoId:s.pontoId))}${source?' · '+source:''}${time?' · '+E(time):''}</small></div><span class="call-status ${E(status)}">${E({PRESENTE:'Presente',AUSENTE:'Ausente',PENDENTE:'Não registrado'}[status]||status)}</span>${editable&&!call?`<div class="call-actions"><button class="btn small" data-act="mark" data-id="${E(s.id)}" data-status="PRESENTE">✓ Presente</button><button class="btn small" data-act="mark" data-id="${E(s.id)}" data-status="AUSENTE">Ausente</button></div>`:''}</div>`;
   };
-  return hero('Chamada do transporte','Confira os embarques por escola, data, rota e sentido.')+
+  return hero('Chamada do transporte','Escolha a data, a rota e a viagem para conferir a lista.')+
     `<section class="panel attendance-panel"><div class="attendance-tools ${schoolFilter?'with-school-filter':''}">
       <div class="boarding-route"><label for="callDay">Data</label><input type="date" class="control" id="callDay" value="${E(S.day)}" max="${todayLocal()}"></div>
       ${routePicker(routes,route)}
