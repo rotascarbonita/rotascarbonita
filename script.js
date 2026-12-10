@@ -360,7 +360,7 @@ async function load(showFeedback=false){
     else if(showFeedback)updateLoadFeedback();
   },LOAD_FEEDBACK_DELAY);
   try{
-    const d=await api('snapshot',context,controller.signal); if(d?.user&&['secretaria','monitor'].includes(d.user.perfil)){try{S.emeiAvailable=Boolean((await api('emei:available',{},controller.signal)).available);}catch{S.emeiAvailable=false;}if(S.emeiAvailable&&S.route===EMEI)await loadEmei();}else S.emeiAvailable=false;
+    const d=await api('snapshot',context,controller.signal); if(d?.user&&['secretaria','monitor'].includes(d.user.perfil)){try{S.emeiAvailable=Boolean((await api('emei:available',{},controller.signal)).available);}catch{S.emeiAvailable=false;}if(S.emeiAvailable&&(S.route===EMEI||S.view==='students'&&S.filters.route===EMEI))await loadEmei();}else S.emeiAvailable=false;
     if(!current())return;
     if(!d?.user)throw Error('O painel não recebeu os dados da sua conta.');
     const reveal=S.loadingVisible&&!hasSnapshot();
@@ -418,7 +418,7 @@ async function refresh(){
           message('O acesso à rota foi atualizado. Confira as rotas disponíveis.',true);
         }
       }else if(S.modal||closingDialog||S.busy||S.loading)refreshQueued=true;
-      else applySnapshot(x);
+      else {if(S.emeiAvailable&&(S.route===EMEI||S.view==='students'&&S.filters.route===EMEI))await loadEmei();if(current())applySnapshot(x);}
     }
   }catch(e){
     if(current())warn(e);
@@ -945,6 +945,7 @@ function stats(dashboard=false){
 function content(cardLists){switch(S.view){case 'routeMap':return routeMapScreen();case 'profile':return monitorProfile();case 'dashboard':return dashboard(cardLists);case 'students':return studentsScreen(cardLists);case 'schools':return listScreen('school','schools');case 'classes':return listScreen('class','classes');case 'routes':return listScreen('route','routes');case 'stops':return listScreen('stop','stops');case 'users':return usersScreen();case 'attendance':return attendanceScreen();case 'reports':return reportsScreen();default:return dashboard(cardLists);}}
 function studentFilterOptions(){
   const f=S.filters,routes=a('routes').filter(r=>!f.school||routeSchoolIds(r).includes(f.school));
+  if(S.view==='students'&&S.emeiAvailable&&!f.school)routes.push(emeiRoute);
   const routeIds=new Set(routes.map(r=>r.id));
   const stops=a('stops').filter(p=>routeIds.has(p.rotaId)&&(!f.route||p.rotaId===f.route));
   return [
@@ -1032,7 +1033,7 @@ async function loadArchivedStudents(retry=false){
 function filteredStudents(){
   const f=S.filters,term=f.search.trim().toLowerCase(),badge=badgeSearchKey(term);
   const shift=S.view==='students'?f.shift:'';
-  const mode=archiveView(), active=mode==='archived'?[]:a('students').filter(isActive);
+  const mode=archiveView(), active=mode==='archived'?[]:f.route===EMEI?(S.emei?.students||[]).map(x=>({...find('students',x.id),...x,rotaId:EMEI})):a('students').filter(isActive);
   const archived=mode==='active'?[]:currentArchive()?.rows||[];
   const items=mode==='active'?active:[...active,...archived];
   return items.filter(x=>(!f.school||x.escolaId===f.school)&&(!f.route||x.rotaId===f.route)&&(!f.stop||x.pontoId===f.stop)&&(!shift||x.turnos?.includes(shift))&&(!term||x.nome.toLowerCase().includes(term)||(badge.length>=3&&badgeSearchKey(x.crachaCodigo).includes(badge))||val('classes',x.turmaId).toLowerCase().includes(term))).sort((x,y)=>studentNameOrder.compare(x.nome,y.nome));
@@ -1050,6 +1051,7 @@ function studentCard(s,fields){
       ${detail('Motivo',[reason,s.archiveDescription].filter(Boolean).join(' · '))}</div>
       <div class="student-actions"><button type="button" class="link-btn" data-act="restoreStudent" data-type="restoreStudent" data-id="${E(s.id)}">Restaurar aluno</button></div></article>`;
   }
+  if(S.view==='students'&&S.filters.route===EMEI){const order=String(s.id).startsWith('emei-pendente-')?Number(String(s.id).replace('emei-pendente-','')):(S.emeiPending?.vinculados||[]).find(x=>x.id===s.id)?.ordem;return `<article class="student-card" data-student-id="${E(s.id)}"><div class="student-head"><div class="student-avatar">${E(initials(s.nome))}</div><div class="student-head-title"><b>${E(s.nome)}</b><small>${s.pendente?'Cadastro pendente':'Vinculado'}</small></div></div><div class="student-actions">${order?`<button type="button" class="link-btn" data-act="emeiEdit" data-id="${order}">Editar estudante</button>`:''}</div></article>`;}
   const editButton=`<button type="button" class="link-btn" data-act="edit" data-type="student" data-id="${E(s.id)}" aria-label="${E((pending?'Definir rota e ponto de ':'Alterar rota ou ponto de ')+s.nome)}">${pending?'Definir rota e ponto':'Alterar rota ou ponto'}</button>`;
   const hasBadge=Boolean(s.qrToken&&s.crachaCodigo);
   const badge=hasBadge?`<button type="button" class="link-btn" data-act="badge" data-id="${E(s.id)}">▦ Crachá QR</button>`:'';
@@ -1085,7 +1087,7 @@ function mountStudentCards(root,cardLists){
       const fields=[pending,val('schools',student.escolaId),val('routes',student.rotaId),
         val('stops',student.pontoId),canEdit()?student.logradouro:'',canManageStudent(student),
         role()==='monitor'&&pending,isActive(student),role()==='monitor'&&canManageStudent(student)];
-      const state=JSON.stringify([...fields,student.nome,student.crachaCodigo,
+      const state=JSON.stringify([S.view,S.filters.route,...fields,student.nome,student.crachaCodigo,
         Boolean(student.qrToken),student.responsavel,student.celular,student.archiveId,student.archivedAt,
         student.archivedBy,student.archiveReason,student.archiveDescription]);
       const node=previous.get(String(student.id));
@@ -1150,7 +1152,7 @@ function dashboard(cardLists){
 }
 function studentsScreen(cardLists){
   const actions = (canManageStudent() ? plus('student') : '') + (canEdit() ? '<button class="btn" data-act="studentImport">Importar planilha</button>' : '');
-  return hero('Estudantes transportados','Cadastros e informações de transporte organizados por escola e rota.',actions) + filtersHtml() + `<div id="studentResults">${studentResults(filteredStudents(),cardLists)}</div>`;
+  return hero('Estudantes transportados','Cadastros e informações de transporte organizados por escola e rota.',actions) + filtersHtml() + `<div id="studentResults">${studentResults(filteredStudents(),cardLists)}</div>`+(S.filters.route===EMEI?emeiManagement():'');
 }
 function subtitles(type,obj){switch(type){case 'school':return 'Escola ativa';case 'class':return val('schools',obj.escolaId)+' · '+obj.ano;case 'route':return [routeSchoolNames(obj),obj.veiculo,!isActive(obj)?'Inativa':''].filter(Boolean).join(' · ');case 'stop':return val('routes',obj.rotaId)+' · Ordem '+obj.ordem;default:return '';}}
 function listScreen(type,key){
@@ -1345,7 +1347,9 @@ function attendanceScreen(){
     <div class="panel call-roster"><div class="panel-head"><div><div class="panel-title">Lista de chamada</div><div class="panel-sub">${items.length} estudantes · ${DIRECTION[S.sentido]}${route?' · '+E(route.nome)+' · '+dateHuman(S.day):''}${stopId?' · '+E(val('stops',stopId)):''}</div></div>${route?'<button class="btn small" data-act="export" data-what="calls">↓ CSV</button>':''}</div>
     ${route?`<div class="tip call-summary"><b>${present}</b> presentes · <b>${absent}</b> ausentes · <b>${items.length-present-absent}</b> aguardando registro</div>`:''}
     ${groups.length?groups.map(([id,students])=>`<section class="school-roster">${schoolGroupHeading(id,students.length)}${students.map(row).join('')}</section>`).join(''):
-      empty(route?'Nenhum estudante nesta lista':'Selecione uma rota',route?'Confira os filtros de escola e ponto e os vínculos dos estudantes.':'Escolha uma rota para conferir a chamada.')}</div>`;
+      empty(route?'Nenhum estudante nesta lista':'Selecione uma rota',route?'Confira os filtros de escola e ponto e os vínculos dos estudantes.':'Escolha uma rota para conferir a chamada.')}</div>
+    ${route?.id===EMEI?emeiManagement():routePointsPanel(route)}
+    ${role()!=='escola'&&route?absencePanel(route.id,schoolId):''}`;
 }
 function emeiManagement(){
   const data=S.emeiPending||{}, pending=data.pendentes||[], candidates=data.candidatos||[], linked=data.vinculados||[];
@@ -1672,6 +1676,7 @@ title='Novo ano letivo';sub='Os estudantes antigos permanecem no histórico. Cad
   else if(m.type==='monitorSetup'){title='Configurar Leites e Simão';sub='Monitoras e pontos de referência · 2026';body=monitorSetupDialog(m);}
   else if(m.type==='mergeRoutes'){title='Unificar rotas';sub='Rota principal · '+routeLabel(find('routes',m.id));body=mergeRoutesDialog(m);}
   else if(m.type==='absence'){title='Motivo da ausência';sub=m.alert.nome;body=absenceDialog(m);}
+  else if(m.type==='emeiStudent'){title='Editar estudante';sub='EMEI — Tarde';const item=m.draft||{};body=`<form id="modalForm" data-form="emeiStudent"><div class="form-grid">${field('nome','Nome completo do estudante',item.nome,'Nome e sobrenome','required maxlength="140"')}${field('logradouro','Logradouro',item.logradouro,'Rua, avenida ou localidade','maxlength="200"')}${field('nomeMae','Nome completo da mãe',item.nomeMae,'Nome e sobrenome','maxlength="140"')}${field('nomePai','Nome completo do pai',item.nomePai,'Nome e sobrenome','maxlength="140"')}${field('responsavel','Responsável',item.responsavel,'Nome do responsável','maxlength="140"')}${field('celular','Celular do responsável',item.celular,'(38) 99999-9999','type="tel" maxlength="140"')}</div>${modalActions()}</form>`;}
   else if(m.type==='routeDay'){title=m.closed?'Reabrir dia da rota':'Encerrar dia da rota';sub=val('routes',m.routeId)+' · '+dateHuman(m.day);body=routeDayDialog(m);}
   else if(m.type==='scanner'){title=DIRECTION[m.direction];sub=val('routes',m.routeId)+' · '+dateHuman(m.day);body=scannerDialog(m);}
   else if (m.type === 'studentImport') {
@@ -2374,6 +2379,7 @@ async function handleClick(e){const b=e.target.closest('[data-act]');if(!b)retur
     if(!confirm('Desativar este registro? Estudantes e referências vinculadas poderão impedir a operação.'))return;
     await mutate('disable',{type,id},'Registro desativado.');return;
   }
+  if(act==='emeiEdit'){try{const draft=await api('emei:manage',{action:'studentGet',payload:{ordem:Number(id)}});S.modal={type:'emeiStudent',ordem:Number(id),draft};render();$('modalTitle')?.focus();}catch(e){warn(e);}return;}
   if(act==='emeiLink'||act==='emeiAdd'){const studentId=$('emeiStudent')?.value,ordem=Number($('emeiPending')?.value);if(!studentId||(act==='emeiLink'&&!ordem)){message('Selecione o cadastro e, para vincular, a linha pendente.',true);return;}await mutate('emei:manage',{action:act==='emeiLink'?'link':'add',payload:{ordem,studentId}},'Aluno incluído.');return;}
   if(act==='emeiRemove'){if(!window.confirm('Remover este aluno da lista EMEI — Tarde? Os registros anteriores serão preservados.'))return;await mutate('emei:manage',{action:'remove',payload:{studentId:id}},'Aluno removido da lista.');return;}
   if(act==='mark'){await registerCall({studentId:id,status:b.dataset.status});return;}
@@ -2456,6 +2462,7 @@ async function handleSubmit(e){const form=e.target;e.preventDefault();
     await saveScan(m,m.typed,true);
     return;
   }
+  if(what==='emeiStudent'){await mutate('emei:manage',{action:'studentSave',payload:{ordem:m.ordem,item:x}},'Dados salvos.');return;}
   if(what==='routeDay'){
     const r=await mutate(m.routeId===EMEI?'emei:setRouteDay':'setRouteDay',{...(m.routeId===EMEI?{turno:'TARDE'}:{routeId:m.routeId}),day:m.day,closed:!m.closed},'');
     if(r&&r.closed&&a('absenceAlerts').some(item=>!item.motivo&&item.rotaId===m.routeId))$('absenceTitle')?.focus();
@@ -2562,7 +2569,7 @@ function handleChange(e){const target=e.target,id=target.id;
     if(!routeIds.has(find('stops',S.filters.stop)?.rotaId))S.filters.stop='';
     syncStudentFilters();updateStudentResults();return;
   }
-  if(id==='filterRoute'){S.filters.route=target.value;S.filters.stop='';syncStudentFilters();updateStudentResults();return;}
+  if(id==='filterRoute'){S.filters.route=target.value;S.filters.stop='';if(target.value===EMEI){loadEmei().then(()=>paintSnapshot()).catch(warn);return;}paintSnapshot();return;}
   if(id==='filterStop'){S.filters.stop=target.value;updateStudentResults();return;}
   if(id==='filterShift'){S.filters.shift=target.value;updateStudentResults();return;}
   if(id==='callDirection'){S.sentido=target.value;discardScanner();paintSnapshot();return;}
