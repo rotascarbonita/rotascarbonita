@@ -61,7 +61,7 @@ async function createBackend(url, publicKey, mapSync = false) {
   async function rpc(action, payload = {}, signal) {
     const timeout = AbortSignal.timeout(action === 'importStudents' ? 45000 : 20000);
     const requestSignal = signal && typeof AbortSignal.any === 'function' ? AbortSignal.any([signal, timeout]) : timeout;
-    const archiveRpc = archiveRpcs.get(action);
+    const archiveRpc = archiveRpcs.get(action); if(action.startsWith('emei:')){const n=action.slice(5),q=n==='manage'?'rotas_emei_tarde_gestao':'rotas_emei_tarde';const {data,error}=await client.rpc(q,n==='manage'?{action:payload.action,payload:payload.payload||{}}:{action:n,payload}).abortSignal(requestSignal);if(error)throw Error(errorMessage(error));return data;}
     const request = archiveRpc
       ? client.rpc(archiveRpc, { payload })
       : client.rpc('rotas_api', { action, payload });
@@ -289,7 +289,8 @@ function startRotasInterface() {
 /* Rotas Carbonita — interface web. Dados carregados somente após autenticação. */
 (function(){'use strict';
 const STORE={get:k=>{try{return sessionStorage.getItem(k)||''}catch(e){return ''}},set:(k,v)=>{try{sessionStorage.setItem(k,v)}catch(e){}},remove:k=>{try{sessionStorage.removeItem(k)}catch(e){}}};
-const S={token:window.rotasBackend.hasSession()?'authenticated':'',data:null,view:'',year:'',day:todayLocal(),sentido:'IDA',route:'',callSchool:'',callStop:'',filters:{search:'',school:'',route:'',stop:''},modal:null,busy:false,loading:false,loadingVisible:false,loadError:'',menu:false,checking:false};
+const EMEI='emei-tarde', emeiRoute={id:EMEI,nome:'EMEI — Tarde',ativo:true};
+const S={emeiAvailable:false,emei:null,emeiPending:[],token:window.rotasBackend.hasSession()?'authenticated':'',data:null,view:'',year:'',day:todayLocal(),sentido:'IDA',route:'',callSchool:'',callStop:'',filters:{search:'',school:'',route:'',stop:''},modal:null,busy:false,loading:false,loadingVisible:false,loadError:'',menu:false,checking:false};
 const LABEL={profile:'Perfil',dashboard:'Visão geral',students:'Estudantes',schools:'Escolas',classes:'Turmas',routes:'Rotas',stops:'Pontos',routeMap:'Mapa de Rotas',attendance:'Chamada',users:'Acessos',reports:'Relatórios'};
 const MONITOR_DOCK=[['dashboard','home'],['students','people'],['reports','chart'],['profile','person']];
 const TYPE={student:'Estudante',school:'Escola',class:'Turma',route:'Rota',stop:'Ponto',user:'Usuário'};
@@ -359,7 +360,7 @@ async function load(showFeedback=false){
     else if(showFeedback)updateLoadFeedback();
   },LOAD_FEEDBACK_DELAY);
   try{
-    const d=await api('snapshot',context,controller.signal);
+    const d=await api('snapshot',context,controller.signal); if(d?.user&&['secretaria','monitor'].includes(d.user.perfil)){try{S.emeiAvailable=Boolean((await api('emei:available',{},controller.signal)).available);}catch{S.emeiAvailable=false;}if(S.emeiAvailable&&S.route===EMEI)await loadEmei();}else S.emeiAvailable=false;
     if(!current())return;
     if(!d?.user)throw Error('O painel não recebeu os dados da sua conta.');
     const reveal=S.loadingVisible&&!hasSnapshot();
@@ -1222,7 +1223,7 @@ function canManageDay(route,day){
   return role()!=='escola'&&isActive(route)&&day.slice(0,4)===S.year&&day<=todayLocal();
 }
 function routeDayClosed(routeId,day){
-  return a('closedDays').some(entry=>entry.routeId===routeId&&entry.day===day);
+  return routeId===EMEI?Boolean(S.emei?.closed):a('closedDays').some(entry=>entry.routeId===routeId&&entry.day===day);
 }
 function routeDayButton(route,day){
   if(!canManageDay(route,day))return '';
@@ -1243,7 +1244,7 @@ function boardingActions(route,day){
     </button>`).join('')}</div><p class="boarding-hint" id="boardingHint">${hint}</p></div>`;
 }
 function absencePanel(routeId='',schoolId=''){
-  const alerts=a('absenceAlerts').filter(alert=>(!routeId||alert.rotaId===routeId)&&(!schoolId||alert.escolaId===schoolId));
+  const alerts=(routeId===EMEI?(S.emei?.absenceAlerts||[]).map(x=>({...x,id:x.estudanteId+'|'+x.inicio,rotaId:EMEI})):a('absenceAlerts')).filter(alert=>(!routeId||alert.rotaId===routeId)&&(!schoolId||alert.escolaId===schoolId));
   const pending=alerts.filter(alert=>!alert.motivo);
   const recorded=alerts.filter(alert=>alert.motivo);
   const row=alert=>`<li class="absence-row"><div><strong>${E(alert.nome)}</strong><small>${E(val('schools',alert.escolaId))} · ${E(val('routes',alert.rotaId))} · ${E(alert.dias)} dias · ${dateHuman(alert.inicio)} a ${dateHuman(alert.fim)}</small></div><button class="btn" type="button" data-act="absence" data-id="${E(alert.id)}" aria-label="${E((alert.motivo?'Ver motivo de ':'Justificar ausência de ')+alert.nome)}">${alert.motivo?'Ver motivo':'Justificar'}</button></li>`;
@@ -1300,7 +1301,8 @@ function monitorDashboard(){
       ${routePointsPanel(route)}
     </div>`:empty('Nenhuma rota vinculada','A Secretaria pode vincular até duas rotas ao seu acesso.')}</div>`;
 }
-function attendanceRoster(route,includeArchived=false){
+async function loadEmei(){S.emei=await api('emei:snapshot',{day:S.day});S.emeiPending=await api('emei:manage',{action:'list'});}
+function attendanceRoster(route,includeArchived=false){if(route?.id===EMEI){const calls=new Map((S.emei?.calls||[]).filter(c=>c.sentido===S.sentido).map(c=>[c.estudanteId,c]));return {schools:[],schoolId:'',calls,schoolOf:s=>s.escolaId,items:S.emei?.students||[],points:[],stopId:''};}
   const schools=routeSchools(route);
   const schoolId=schools.length>1&&schools.some(school=>school.id===S.callSchool)?S.callSchool:'';
   const calls=new Map(a('calls').filter(c=>c.sentido===S.sentido&&c.rotaId===S.route).map(c=>[c.estudanteId,c]));
@@ -1316,9 +1318,9 @@ function attendanceRoster(route,includeArchived=false){
   return {schools,schoolId,calls,schoolOf,items,points,stopId};
 }
 function attendanceScreen(){
-  const routes=a('routes');
+  const routes=[...a('routes'),...(S.emeiAvailable?[emeiRoute]:[])];
   const route=chooseRoute(routes);
-  const editable=canManageDay(route,S.day);
+  const editable=canManageDay(route,S.day)&&!(route?.id===EMEI&&S.emei?.closed);
   const {schools,schoolId,calls,schoolOf,items,points,stopId}=attendanceRoster(route);
   const schoolFilter=schools.length>1?`<div class="boarding-route"><label for="callSchool">Escola</label><select class="control" id="callSchool"><option value="">Todas</option>${options(schools,schoolId)}</select></div>`:'';
   const present=items.filter(s=>calls.get(s.id)?.status==='PRESENTE').length;
@@ -1338,13 +1340,24 @@ function attendanceScreen(){
     </div>
     ${points.length?`<div class="boarding-route attendance-point-filter"><label for="callStop">Ponto de referência</label><select class="control" id="callStop"><option value="">Todos os pontos</option>${points.map(point=>`<option value="${E(point.id)}" ${point.id===stopId?'selected':''}>${E(point.ordem?point.ordem+'. ':'')}${E(point.nome)}</option>`).join('')}</select></div>`:''}
     ${role()!=='escola'?`<div class="attendance-scan">${boardingActions(route,S.day)}${routeDayButton(route,S.day)}</div>`:''}</section>
-    ${routePointsPanel(route)}
+    ${route?.id===EMEI?emeiManagement():routePointsPanel(route)}
     ${role()!=='escola'&&route?absencePanel(route.id,schoolId):''}
     <div class="panel call-roster"><div class="panel-head"><div><div class="panel-title">Lista de chamada</div><div class="panel-sub">${items.length} estudantes · ${DIRECTION[S.sentido]}${route?' · '+E(route.nome)+' · '+dateHuman(S.day):''}${stopId?' · '+E(val('stops',stopId)):''}</div></div>${route?'<button class="btn small" data-act="export" data-what="calls">↓ CSV</button>':''}</div>
     ${route?`<div class="tip call-summary"><b>${present}</b> presentes · <b>${absent}</b> ausentes · <b>${items.length-present-absent}</b> aguardando registro</div>`:''}
     ${groups.length?groups.map(([id,students])=>`<section class="school-roster">${schoolGroupHeading(id,students.length)}${students.map(row).join('')}</section>`).join(''):
       empty(route?'Nenhum estudante nesta lista':'Selecione uma rota',route?'Confira os filtros de escola e ponto e os vínculos dos estudantes.':'Escolha uma rota para conferir a chamada.')}</div>`;
 }
+function emeiManagement(){
+  const data=S.emeiPending||{}, pending=data.pendentes||[], candidates=data.candidatos||[], linked=data.vinculados||[];
+  return `<section class="panel"><h2>Gerenciar alunos · EMEI — Tarde</h2><p>Confira a identidade antes de vincular ou adicionar.</p>
+    <label for="emeiSearch">Pesquisar cadastros</label><input class="control" id="emeiSearch" type="search" placeholder="Nome do estudante">
+    <label for="emeiStudent">Cadastro existente</label><select class="control" id="emeiStudent"><option value="">Selecione o cadastro</option>${candidates.map(c=>`<option value="${E(c.id)}">${E(c.nome)}</option>`).join('')}</select>
+    <label for="emeiPending">Linha pendente</label><select class="control" id="emeiPending"><option value="">Selecione para vincular</option>${pending.map(x=>`<option value="${x.ordem}">${x.ordem} · ${E(x.nome)}</option>`).join('')}</select>
+    <div class="actions"><button type="button" class="btn" data-act="emeiLink">Vincular à linha</button><button type="button" class="btn" data-act="emeiAdd">Adicionar à lista</button></div>
+    <h3>Alunos vinculados</h3><label for="emeiFilter">Filtrar lista</label><input class="control" id="emeiFilter" type="search" placeholder="Nome do estudante">
+    <div id="emeiLinked">${linked.map(x=>`<div class="call-row" data-emei-name="${E(x.nome)}"><div class="list-main"><b>${E(x.nome)}</b></div><button type="button" class="btn" data-act="emeiRemove" data-id="${E(x.id)}">Remover</button></div>`).join('')||'<p>Nenhum aluno vinculado.</p>'}</div></section>`;
+}
+
 function routeSummary(){
   const students=a('students').filter(isActive);
   const points=a('stops');
@@ -1881,7 +1894,7 @@ function saveStudentForm(form,payload,feedback){
   submit.textContent='Salvando…';
   return mutate('save',payload,feedback,studentSaveError);
 }
-async function registerCall(payload){return mutate('attendance',{day:S.day,sentido:S.sentido,routeId:S.route,...payload},'Chamada registrada.');}
+async function registerCall(payload){return mutate(S.route===EMEI?'emei:attendance':'attendance',{day:S.day,sentido:S.sentido,...(S.route===EMEI?{turno:'TARDE'}:{routeId:S.route}),...payload},'Chamada registrada.');}
 async function dismissDialog(){
   stopCamera();
   S.modal=null;
@@ -1953,7 +1966,7 @@ function canUseLiveCamera(view=window){
 const QR_SCANNER_URL='';
 function openScanner(direction){
   const day=S.view==='attendance'?S.day:todayLocal();
-  const route=find('routes',S.route);
+  const route=S.route===EMEI?emeiRoute:find('routes',S.route);
   if(!DIRECTION[direction]||!canManageDay(route,day)||day!==todayLocal())return;
   S.sentido=direction;
   S.modal={type:'scanner',routeId:route.id,direction,day,useLive:canUseLiveCamera()};
@@ -2246,10 +2259,10 @@ async function saveScan(m,code,typed=false){
   m.pending='Registrando embarque…';
   updateScanner(m);
   try{
-    const result=await api('attendance',{day:m.day,routeId:m.routeId,sentido:m.direction,qr:code,typed});
+    const result=await api(m.routeId===EMEI?'emei:attendance':'attendance',{day:m.day,...(m.routeId===EMEI?{turno:'TARDE'}:{routeId:m.routeId}),sentido:m.direction,qr:code,typed});
     if(S.modal!==m)return;
     m.result=result;
-    if(result.call?.data===S.data.day)S.data.calls=[...a('calls').filter(call=>call.id!==result.call.id),result.call];
+    if(m.routeId===EMEI&&result.call)S.emei.calls=[...(S.emei.calls||[]).filter(call=>call.id!==result.call.id),result.call]; else if(result.call?.data===S.data.day)S.data.calls=[...a('calls').filter(call=>call.id!==result.call.id),result.call];
   }catch(e){
     if(S.modal!==m)return;
     const detail=e?.message||String(e);
@@ -2335,12 +2348,12 @@ async function handleClick(e){const b=e.target.closest('[data-act]');if(!b)retur
     return;
   }
   if(act==='absence'){
-    const alert=a('absenceAlerts').find(item=>item.id===id);
+    const alert=(S.route===EMEI?(S.emei?.absenceAlerts||[]).map(x=>({...x,id:x.estudanteId+'|'+x.inicio,rotaId:EMEI})):a('absenceAlerts')).find(item=>item.id===id);
     if(!alert)return;
     S.modal={type:'absence',alert,draftReason:alert.motivo};render();$('absenceReason')?.focus();return;
   }
   if(act==='routeDay'){
-    const route=find('routes',S.route),day=b.dataset.day;
+    const route=S.route===EMEI?emeiRoute:find('routes',S.route),day=b.dataset.day;
     if(!canManageDay(route,day))return;
     S.modal={type:'routeDay',routeId:route.id,day,closed:routeDayClosed(route.id,day)};
     render();
@@ -2361,6 +2374,8 @@ async function handleClick(e){const b=e.target.closest('[data-act]');if(!b)retur
     if(!confirm('Desativar este registro? Estudantes e referências vinculadas poderão impedir a operação.'))return;
     await mutate('disable',{type,id},'Registro desativado.');return;
   }
+  if(act==='emeiLink'||act==='emeiAdd'){const studentId=$('emeiStudent')?.value,ordem=Number($('emeiPending')?.value);if(!studentId||(act==='emeiLink'&&!ordem)){message('Selecione o cadastro e, para vincular, a linha pendente.',true);return;}await mutate('emei:manage',{action:act==='emeiLink'?'link':'add',payload:{ordem,studentId}},'Aluno incluído.');return;}
+  if(act==='emeiRemove'){if(!window.confirm('Remover este aluno da lista EMEI — Tarde? Os registros anteriores serão preservados.'))return;await mutate('emei:manage',{action:'remove',payload:{studentId:id}},'Aluno removido da lista.');return;}
   if(act==='mark'){await registerCall({studentId:id,status:b.dataset.status});return;}
   if(act==='scan'){openScanner(b.dataset.direction);return;}
   if(act==='scanNext'){nextScan();return;}
@@ -2442,14 +2457,14 @@ async function handleSubmit(e){const form=e.target;e.preventDefault();
     return;
   }
   if(what==='routeDay'){
-    const r=await mutate('setRouteDay',{routeId:m.routeId,day:m.day,closed:!m.closed},'');
+    const r=await mutate(m.routeId===EMEI?'emei:setRouteDay':'setRouteDay',{...(m.routeId===EMEI?{turno:'TARDE'}:{routeId:m.routeId}),day:m.day,closed:!m.closed},'');
     if(r&&r.closed&&a('absenceAlerts').some(item=>!item.motivo&&item.rotaId===m.routeId))$('absenceTitle')?.focus();
     return;
   }
   if(what==='absence'){
     m.draftReason=x.reason;
     const alert=m.alert;
-    const r=await mutate('saveAbsence',{studentId:alert.estudanteId,routeId:alert.rotaId,start:alert.inicio,revision:alert.revisao,reason:x.reason},'Motivo registrado.');
+    const r=await mutate(alert.rotaId===EMEI?'emei:saveAbsence':'saveAbsence',{studentId:alert.estudanteId,...(alert.rotaId===EMEI?{turno:'TARDE'}:{routeId:alert.rotaId}),start:alert.inicio,revision:alert.revisao,reason:x.reason},'Motivo registrado.');
     if(r)$('absenceTitle')?.focus();
     else $('absenceReason')?.focus();
     return;
@@ -2551,7 +2566,7 @@ function handleChange(e){const target=e.target,id=target.id;
   if(id==='filterStop'){S.filters.stop=target.value;updateStudentResults();return;}
   if(id==='filterShift'){S.filters.shift=target.value;updateStudentResults();return;}
   if(id==='callDirection'){S.sentido=target.value;discardScanner();paintSnapshot();return;}
-  if(id==='callRoute'){S.route=target.value;S.callSchool='';S.callStop='';discardScanner();paintSnapshot();return;}
+  if(id==='callRoute'){S.route=target.value;S.callSchool='';S.callStop='';discardScanner();if(S.route===EMEI){loadEmei().then(()=>paintSnapshot()).catch(warn);return;}paintSnapshot();return;}
   if(id==='callSchool'){S.callSchool=target.value;paintSnapshot();return;}
   if(id==='callStop'){S.callStop=target.value;paintSnapshot();return;}
   if(id==='callDay'){S.day=target.value||todayLocal();discardScanner();load(true);return;}
@@ -2671,3 +2686,5 @@ if(S.token)load();else render();
 // O script usa defer no HTML; os elementos já existem quando a inicialização começa.
 void initializeRotas();
 })();
+
+document.addEventListener('input',e=>{if(e.target.id==='emeiSearch'){const q=e.target.value.trim().toLocaleLowerCase('pt-BR');for(const o of document.querySelectorAll('#emeiStudent option'))if(o.value)o.hidden=!o.textContent.toLocaleLowerCase('pt-BR').includes(q);document.querySelector('#emeiStudent').value='';}if(e.target.id==='emeiFilter'){const q=e.target.value.trim().toLocaleLowerCase('pt-BR');for(const row of document.querySelectorAll('#emeiLinked [data-emei-name]'))row.hidden=!row.dataset.emeiName.toLocaleLowerCase('pt-BR').includes(q);}});
