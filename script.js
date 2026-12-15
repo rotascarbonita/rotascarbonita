@@ -289,7 +289,7 @@ function startRotasInterface() {
 /* Rotas Carbonita — interface web. Dados carregados somente após autenticação. */
 (function(){'use strict';
 const STORE={get:k=>{try{return sessionStorage.getItem(k)||''}catch(e){return ''}},set:(k,v)=>{try{sessionStorage.setItem(k,v)}catch(e){}},remove:k=>{try{sessionStorage.removeItem(k)}catch(e){}}};
-const EMEI='emei-tarde', emeiRoute={id:EMEI,nome:'EMEI — Tarde',ativo:true};
+const EMEI='emei-tarde', emeiRoute={id:EMEI,nome:'EMEI — Tarde',turno:'TARDE',ano:'2026',ativo:true};
 const S={emeiAvailable:false,emei:null,emeiPending:[],token:window.rotasBackend.hasSession()?'authenticated':'',data:null,view:'',year:'',day:todayLocal(),sentido:'IDA',route:'',callSchool:'',callStop:'',filters:{search:'',school:'',route:'',stop:''},modal:null,busy:false,loading:false,loadingVisible:false,loadError:'',menu:false,checking:false};
 const LABEL={profile:'Perfil',dashboard:'Visão geral',students:'Estudantes',schools:'Escolas',classes:'Turmas',routes:'Rotas',stops:'Pontos',routeMap:'Mapa de Rotas',attendance:'Chamada',users:'Acessos',reports:'Relatórios'};
 const MONITOR_DOCK=[['dashboard','home'],['students','people'],['reports','chart'],['profile','person']];
@@ -360,7 +360,8 @@ async function load(showFeedback=false){
     else if(showFeedback)updateLoadFeedback();
   },LOAD_FEEDBACK_DELAY);
   try{
-    const d=await api('snapshot',context,controller.signal); if(d?.user&&['secretaria','monitor'].includes(d.user.perfil)){try{S.emeiAvailable=Boolean((await api('emei:available',{},controller.signal)).available);}catch{S.emeiAvailable=false;}if(S.emeiAvailable&&(S.route===EMEI||S.view==='students'&&S.filters.route===EMEI))await loadEmei();}else S.emeiAvailable=false;
+    const d=await api('snapshot',context,controller.signal);
+    if(current())await refreshEmei(d,current,controller.signal);
     if(!current())return;
     if(!d?.user)throw Error('O painel não recebeu os dados da sua conta.');
     const reveal=S.loadingVisible&&!hasSnapshot();
@@ -404,12 +405,15 @@ async function refresh(){
   try{
     const x=await api('updates',{version:scanner?.syncVersion??data.version,year,day},controller.signal);
     if(current()&&x.changed){
+      await refreshEmei(x,current,controller.signal);
+      if(!current())return;
       const openScanner=S.modal?.type==='scanner'?S.modal:null;
       if(openScanner&&!S.busy&&!S.loading){
         const profile=x.user?.perfil;
         const authorized=(profile==='monitor'||profile==='secretaria')&&
           x.user?.trocarSenha!=='SIM'&&!x.user?.exigeTroca&&
-          isActive(x.routes?.find(route=>route.id===openScanner.routeId));
+          (openScanner.routeId===EMEI?S.emeiAvailable&&!S.emei?.closed:
+            isActive(x.routes?.find(route=>route.id===openScanner.routeId)));
         // Keep the scanner mounted and avoid fetching the same revision until it closes.
         if(authorized)openScanner.syncVersion=x.version;
         else{
@@ -418,7 +422,7 @@ async function refresh(){
           message('O acesso à rota foi atualizado. Confira as rotas disponíveis.',true);
         }
       }else if(S.modal||closingDialog||S.busy||S.loading)refreshQueued=true;
-      else {if(S.emeiAvailable&&(S.route===EMEI||S.view==='students'&&S.filters.route===EMEI))await loadEmei();if(current())applySnapshot(x);}
+      else applySnapshot(x);
     }
   }catch(e){
     if(current())warn(e);
@@ -610,7 +614,7 @@ function render(){
   renderedMenu=S.menu;
   const cardLists=[];
   const showCallShortcut=monitor&&S.view!=='attendance'&&
-    (S.view!=='dashboard'||!a('routes').some(isActive));
+    (S.view!=='dashboard'||!boardingRoutes(true).length);
   app.innerHTML=`<div class="shell${monitor?' monitor-shell':' admin-shell'}${S.menu?' menu-open':''}${openingMenu?' menu-enter':''}${openingDialog?' dialog-enter':''}">
     <div class="topbar" ${dialogOpen}>
       <div class="topbar-context">
@@ -943,9 +947,18 @@ function stats(dashboard=false){
   return `<div class="stats${dashboard?' admin-dashboard-stats':''}">${students}${dashboard?linked+routes+stops:routes+stops+linked}</div>`;
 }
 function content(cardLists){switch(S.view){case 'routeMap':return routeMapScreen();case 'profile':return monitorProfile();case 'dashboard':return dashboard(cardLists);case 'students':return studentsScreen(cardLists);case 'schools':return listScreen('school','schools');case 'classes':return listScreen('class','classes');case 'routes':return listScreen('route','routes');case 'stops':return listScreen('stop','stops');case 'users':return usersScreen();case 'attendance':return attendanceScreen();case 'reports':return reportsScreen();default:return dashboard(cardLists);}}
+function emeiSchool(school){
+  return /\bEMEI\b/i.test(school.nome);
+}
+function studentRoutes(schoolId){
+  const routes=S.view==='students'?boardingRoutes():a('routes');
+  if(!schoolId)return routes;
+  return routes.filter(route=>route.id===EMEI
+    ? a('schools').some(s=>s.id===schoolId&&emeiSchool(s))||S.emei?.students?.some(s=>s.escolaId===schoolId)
+    : routeSchoolIds(route).includes(schoolId));
+}
 function studentFilterOptions(){
-  const f=S.filters,routes=a('routes').filter(r=>!f.school||routeSchoolIds(r).includes(f.school));
-  if(S.view==='students'&&S.emeiAvailable&&!f.school)routes.push(emeiRoute);
+  const f=S.filters,routes=studentRoutes(f.school);
   const routeIds=new Set(routes.map(r=>r.id));
   const stops=a('stops').filter(p=>routeIds.has(p.rotaId)&&(!f.route||p.rotaId===f.route));
   return [
@@ -1030,10 +1043,24 @@ async function loadArchivedStudents(retry=false){
   }
   if(archiveView()!=='active')updateStudentResults();
 }
+function emeiStudents(){
+  if(S.view!=='students'||!S.emeiAvailable||String(S.year)!==emeiRoute.ano)return [];
+  // A lista de pendentes pode vir sem escola. Só inferir quando não houver ambiguidade.
+  const schools=a('schools').filter(emeiSchool);
+  return (S.emei?.students||[]).map(row=>{
+    const student={...row,rotaId:EMEI,turnos:['TARDE']};
+    if(row.pendente===true&&!student.escolaId&&schools.length===1)student.escolaId=schools[0].id;
+    const pending=/^emei-pendente-(\d+)$/.exec(String(row.id));
+    student.emeiOrder=pending
+      ? S.emeiPending?.pendentes?.find(item=>String(item.ordem)===pending[1])?.ordem
+      : S.emeiPending?.vinculados?.find(item=>item.id===row.id)?.ordem;
+    return student;
+  });
+}
 function filteredStudents(){
   const f=S.filters,term=f.search.trim().toLowerCase(),badge=badgeSearchKey(term);
   const shift=S.view==='students'?f.shift:'';
-  const mode=archiveView(), active=mode==='archived'?[]:f.route===EMEI?(S.emei?.students||[]).map(x=>({...find('students',x.id),...x,rotaId:EMEI})):a('students').filter(isActive);
+  const mode=archiveView(), active=mode==='archived'?[]:f.route===EMEI?emeiStudents():a('students').filter(isActive);
   const archived=mode==='active'?[]:currentArchive()?.rows||[];
   const items=mode==='active'?active:[...active,...archived];
   return items.filter(x=>(!f.school||x.escolaId===f.school)&&(!f.route||x.rotaId===f.route)&&(!f.stop||x.pontoId===f.stop)&&(!shift||x.turnos?.includes(shift))&&(!term||x.nome.toLowerCase().includes(term)||(badge.length>=3&&badgeSearchKey(x.crachaCodigo).includes(badge))||val('classes',x.turmaId).toLowerCase().includes(term))).sort((x,y)=>studentNameOrder.compare(x.nome,y.nome));
@@ -1051,7 +1078,10 @@ function studentCard(s,fields){
       ${detail('Motivo',[reason,s.archiveDescription].filter(Boolean).join(' · '))}</div>
       <div class="student-actions"><button type="button" class="link-btn" data-act="restoreStudent" data-type="restoreStudent" data-id="${E(s.id)}">Restaurar aluno</button></div></article>`;
   }
-  if(S.view==='students'&&S.filters.route===EMEI){const order=String(s.id).startsWith('emei-pendente-')?Number(String(s.id).replace('emei-pendente-','')):(S.emeiPending?.vinculados||[]).find(x=>x.id===s.id)?.ordem;return `<article class="student-card" data-student-id="${E(s.id)}"><div class="student-head"><div class="student-avatar">${E(initials(s.nome))}</div><div class="student-head-title"><b>${E(s.nome)}</b><small>${s.pendente?'Cadastro pendente':'Vinculado'}</small></div></div><div class="student-actions">${order?`<button type="button" class="link-btn" data-act="emeiEdit" data-id="${order}">Editar estudante</button>`:''}</div></article>`;}
+  if(S.view==='students'&&S.filters.route===EMEI){
+    const order=s.emeiOrder;
+    return `<article class="student-card" data-student-id="${E(s.id)}"><div class="student-head"><div class="student-avatar">${E(initials(s.nome))}</div><div class="student-head-title"><b>${E(s.nome)}</b><small>${s.pendente?'Cadastro pendente':'Vinculado'}</small></div></div><div class="student-actions">${order?`<button type="button" class="link-btn" data-act="emeiEdit" data-id="${E(order)}">Editar estudante</button>`:''}</div></article>`;
+  }
   const editButton=`<button type="button" class="link-btn" data-act="edit" data-type="student" data-id="${E(s.id)}" aria-label="${E((pending?'Definir rota e ponto de ':'Alterar rota ou ponto de ')+s.nome)}">${pending?'Definir rota e ponto':'Alterar rota ou ponto'}</button>`;
   const hasBadge=Boolean(s.qrToken&&s.crachaCodigo);
   const badge=hasBadge?`<button type="button" class="link-btn" data-act="badge" data-id="${E(s.id)}">▦ Crachá QR</button>`:'';
@@ -1087,7 +1117,7 @@ function mountStudentCards(root,cardLists){
       const fields=[pending,val('schools',student.escolaId),val('routes',student.rotaId),
         val('stops',student.pontoId),canEdit()?student.logradouro:'',canManageStudent(student),
         role()==='monitor'&&pending,isActive(student),role()==='monitor'&&canManageStudent(student)];
-      const state=JSON.stringify([S.view,S.filters.route,...fields,student.nome,student.crachaCodigo,
+      const state=JSON.stringify([S.view,S.filters.route,student.emeiOrder,student.pendente,...fields,student.nome,student.crachaCodigo,
         Boolean(student.qrToken),student.responsavel,student.celular,student.archiveId,student.archivedAt,
         student.archivedBy,student.archiveReason,student.archiveDescription]);
       const node=previous.get(String(student.id));
@@ -1233,9 +1263,11 @@ function routeDayButton(route,day){
   return `<div class="route-day"><div><strong>${closed?'Dia encerrado':'Dia em aberto'}</strong><small>${closed?'Este dia entra na contagem de ausências.':'Encerre depois de conferir a ida e a volta.'}</small></div><button type="button" class="btn" data-act="routeDay" data-day="${E(day)}">${closed?'Reabrir dia':'Encerrar dia'}</button></div>`;
 }
 function boardingActions(route,day){
-  const available=canManageDay(route,day)&&day===todayLocal();
+  const closed=route?.id===EMEI&&S.emei?.closed;
+  const available=canManageDay(route,day)&&day===todayLocal()&&!closed;
   let hint='Escolha ida ou volta para abrir a câmera e ler o crachá.';
   if(!route)hint='Selecione a rota para começar.';
+  else if(closed)hint='Chamada encerrada para este dia.';
   else if(!isActive(route))hint='Selecione uma rota ativa para registrar embarques.';
   else if(S.year!==todayLocal().slice(0,4))hint='Selecione o ano letivo atual para registrar embarques.';
   else if(!available)hint='Selecione a data de hoje para registrar embarques.';
@@ -1261,13 +1293,13 @@ function latestBoarding(route,day){
   if(!route)return '';
   let latest;
   if(S.data.day===day){
-    for(const call of a('calls')){
-      if(call.rotaId!==route.id||call.status!=='PRESENTE'||!call.registradoEm)continue;
+    for(const call of route.id===EMEI?(S.emei?.calls||[]):a('calls')){
+      if((route.id!==EMEI&&call.rotaId!==route.id)||call.status!=='PRESENTE'||!call.registradoEm)continue;
       const timestamp=Date.parse(call.registradoEm);
       if(Number.isFinite(timestamp)&&(!latest||timestamp>Date.parse(latest.registradoEm)))latest=call;
     }
   }
-  const student=latest&&find('students',latest.estudanteId);
+  const student=latest&&(route.id===EMEI?S.emei?.students?.find(s=>s.id===latest.estudanteId):find('students',latest.estudanteId));
   const detail=latest?[student?.nome,DIRECTION[latest.sentido],timeHuman(latest.registradoEm)].filter(Boolean).join(' · ')
     :S.data.day===day?'Nenhum embarque registrado hoje.':'Confira os registros de hoje na chamada.';
   return `<div class="latest-boarding">
@@ -1277,7 +1309,7 @@ function latestBoarding(route,day){
 }
 function monitorDashboard(){
   const day=todayLocal();
-  const routes=a('routes').filter(isActive);
+  const routes=boardingRoutes(true);
   const route=chooseRoute(routes);
   const shiftLabels=new Map([['MANHA','Manhã'],['TARDE','Tarde']]);
   const shifts=[...new Set([route?.turno,...(Array.isArray(route?.turnos)?route.turnos:[])]
@@ -1299,11 +1331,71 @@ function monitorDashboard(){
         ${latestBoarding(route,day)}
         ${routeDayButton(route,day)}
       </section>
-      ${absencePanel()}
+      ${absencePanel(route?.id===EMEI?EMEI:'')}
       ${routePointsPanel(route)}
     </div>`:empty('Nenhuma rota vinculada','A Secretaria pode vincular até duas rotas ao seu acesso.')}</div>`;
 }
-async function loadEmei(){S.emei=await api('emei:snapshot',{day:S.day});S.emeiPending=await api('emei:manage',{action:'list'});}
+function boardingRoutes(activeOnly=false){
+  const routes=a('routes').filter(route=>!activeOnly||isActive(route));
+  if(S.emeiAvailable&&String(S.year)===emeiRoute.ano)routes.push(emeiRoute);
+  return routes;
+}
+let emeiRequest=0;
+function clearEmei(){
+  ++emeiRequest;
+  S.emeiAvailable=false;
+  S.emei=S.emeiPending=null;
+  if(S.route===EMEI)S.route='';
+  if(S.filters.route===EMEI)S.filters.route='';
+}
+async function refreshEmei(data,current,signal){
+  const eligible=String(data.year)===emeiRoute.ano&&['monitor','secretaria'].includes(data.user?.perfil);
+  let allowed=false;
+  try{
+    allowed=eligible&&(await api('emei:available',{},signal))?.available===true;
+  }catch(error){
+    if(current())warn(error);
+  }
+  if(!current())return;
+  if(!allowed)return clearEmei();
+  S.emeiAvailable=true;
+  if(S.route===EMEI||S.filters.route===EMEI||!data.routes?.some(isActive)){
+    await loadEmei(data.day,current,signal,data.schools||[]);
+  }
+}
+// Apenas o snapshot da RPC especial fornece a lista. O nome da escola não concede acesso.
+function emeiRosterRow(row,schools){
+  if(!row?.id||row.ano!=null&&String(row.ano)!==emeiRoute.ano)return false;
+  if(row.turno!=null&&row.turno!==emeiRoute.turno)return false;
+  if(row.turnos!=null&&(!Array.isArray(row.turnos)||!row.turnos.includes(emeiRoute.turno)))return false;
+  if(!row.pendente&&!String(row.id).startsWith('emei-pendente-'))return true;
+  if(row.escolaId&&!schools.some(s=>s.id===row.escolaId&&emeiSchool(s)))return false;
+  return row.pendente===true&&/^emei-pendente-[1-9]\d*$/.test(row.id)&&
+    (row.turno===emeiRoute.turno||row.turnos?.includes(emeiRoute.turno));
+}
+async function loadEmei(day=S.day,current=()=>true,signal,schools=a('schools')){
+  if(!S.emeiAvailable)return;
+  const request=++emeiRequest;
+  const valid=()=>current()&&request===emeiRequest;
+  try{
+    const roster=await api('emei:snapshot',{day},signal);
+    if(!valid())return;
+    const students=roster.students.filter(row=>emeiRosterRow(row,schools));
+    S.emei={...roster,students};
+    S.emeiPending=null;
+    try{
+      const management=await api('emei:manage',{action:'list'},signal);
+      if(valid()){
+        const ids=new Set(students.map(student=>student.id));
+        S.emeiPending={...management,
+          pendentes:(management.pendentes||[]).filter(item=>ids.has('emei-pendente-'+item.ordem)),
+          vinculados:(management.vinculados||[]).filter(item=>ids.has(item.id))};
+      }
+    }catch(error){if(valid())warn(error);}
+  }catch(error){
+    if(valid()){clearEmei();warn(error);}
+  }
+}
 function attendanceRoster(route,includeArchived=false){if(route?.id===EMEI){const calls=new Map((S.emei?.calls||[]).filter(c=>c.sentido===S.sentido).map(c=>[c.estudanteId,c]));return {schools:[],schoolId:'',calls,schoolOf:s=>s.escolaId,items:S.emei?.students||[],points:[],stopId:''};}
   const schools=routeSchools(route);
   const schoolId=schools.length>1&&schools.some(school=>school.id===S.callSchool)?S.callSchool:'';
@@ -1320,7 +1412,7 @@ function attendanceRoster(route,includeArchived=false){if(route?.id===EMEI){cons
   return {schools,schoolId,calls,schoolOf,items,points,stopId};
 }
 function attendanceScreen(){
-  const routes=[...a('routes'),...(S.emeiAvailable?[emeiRoute]:[])];
+  const routes=boardingRoutes();
   const route=chooseRoute(routes);
   const editable=canManageDay(route,S.day)&&!(route?.id===EMEI&&S.emei?.closed);
   const {schools,schoolId,calls,schoolOf,items,points,stopId}=attendanceRoster(route);
@@ -1342,8 +1434,6 @@ function attendanceScreen(){
     </div>
     ${points.length?`<div class="boarding-route attendance-point-filter"><label for="callStop">Ponto de referência</label><select class="control" id="callStop"><option value="">Todos os pontos</option>${points.map(point=>`<option value="${E(point.id)}" ${point.id===stopId?'selected':''}>${E(point.ordem?point.ordem+'. ':'')}${E(point.nome)}</option>`).join('')}</select></div>`:''}
     ${role()!=='escola'?`<div class="attendance-scan">${boardingActions(route,S.day)}${routeDayButton(route,S.day)}</div>`:''}</section>
-    ${route?.id===EMEI?emeiManagement():routePointsPanel(route)}
-    ${role()!=='escola'&&route?absencePanel(route.id,schoolId):''}
     <div class="panel call-roster"><div class="panel-head"><div><div class="panel-title">Lista de chamada</div><div class="panel-sub">${items.length} estudantes · ${DIRECTION[S.sentido]}${route?' · '+E(route.nome)+' · '+dateHuman(S.day):''}${stopId?' · '+E(val('stops',stopId)):''}</div></div>${route?'<button class="btn small" data-act="export" data-what="calls">↓ CSV</button>':''}</div>
     ${route?`<div class="tip call-summary"><b>${present}</b> presentes · <b>${absent}</b> ausentes · <b>${items.length-present-absent}</b> aguardando registro</div>`:''}
     ${groups.length?groups.map(([id,students])=>`<section class="school-roster">${schoolGroupHeading(id,students.length)}${students.map(row).join('')}</section>`).join(''):
@@ -1352,6 +1442,7 @@ function attendanceScreen(){
     ${role()!=='escola'&&route?absencePanel(route.id,schoolId):''}`;
 }
 function emeiManagement(){
+  if(!S.emeiPending)return '';
   const data=S.emeiPending||{}, pending=data.pendentes||[], candidates=data.candidatos||[], linked=data.vinculados||[];
   return `<section class="panel"><h2>Gerenciar alunos · EMEI — Tarde</h2><p>Confira a identidade antes de vincular ou adicionar.</p>
     <label for="emeiSearch">Pesquisar cadastros</label><input class="control" id="emeiSearch" type="search" placeholder="Nome do estudante">
@@ -1758,7 +1849,7 @@ function exportCSV(what){let headers=[],rows=[];
   }
   else if(what==='calls'){
     headers=['Estudante','Escola','Rota','Ponto','Data','Sentido','Situação','Registrado em','Origem'];
-    const route=find('routes',S.route);
+    const route=boardingRoutes().find(r=>r.id===S.route);
     const {calls,schoolOf,items}=attendanceRoster(route,true);
     rows=schoolGroups(items,schoolOf).flatMap(([schoolId,students])=>students.map(student=>{
       const call=calls.get(student.id);
@@ -1953,6 +2044,7 @@ async function closeModal(){
 async function changePassword(form){const d=formData(form);if(d.next!==d.confirm){message('A confirmação não corresponde à nova senha.',true);return;}
   if(S.busy)return;S.busy=true;try{const r=await api('changePassword',d);if(S.data)S.data.user=r.user;if(S.modal)await dismissDialog();S.busy=false;await load(true);message('Sua senha foi atualizada.');}catch(e){S.busy=false;warn(e);render();}}
 function logout(signOut=true){
+  clearEmei();
   stopCamera();
   archivedStudents=undefined;
   studentPageContext='';
@@ -1970,6 +2062,7 @@ function canUseLiveCamera(view=window){
 }
 const QR_SCANNER_URL='';
 function openScanner(direction){
+  if(S.route===EMEI&&(!S.emeiAvailable||!S.emei||S.emei.closed))return;
   const day=S.view==='attendance'?S.day:todayLocal();
   const route=S.route===EMEI?emeiRoute:find('routes',S.route);
   if(!DIRECTION[direction]||!canManageDay(route,day)||day!==todayLocal())return;
@@ -2368,7 +2461,13 @@ async function handleClick(e){const b=e.target.closest('[data-act]');if(!b)retur
   if(act==='newYear'){S.modal={type:'year'};render();$('modalTitle')?.focus();return;}
   if(act==='print'){stopCamera();window.print();return;}
   if(act==='export'){exportCSV(b.dataset.what);return;}
-  if(act==='resetFilters'){S.filters={search:'',school:'',route:'',stop:''};syncStudentFilters();updateStudentResults();return;}
+  if(act==='resetFilters'){
+    const wasEmei=S.filters.route===EMEI;
+    S.filters={search:'',school:'',route:'',stop:''};
+    if(wasEmei)paintSnapshot();
+    else{syncStudentFilters();updateStudentResults();}
+    return;
+  }
   if(act==='studentPage'){
     studentPage+=Number(b.dataset.step);
     updateStudentResults();
@@ -2564,9 +2663,11 @@ function handleChange(e){const target=e.target,id=target.id;
   if(id==='filterSchool'){
     const schoolId=target.value;
     S.filters.school=schoolId;
-    const routeIds=new Set(a('routes').filter(route=>!schoolId||routeSchoolIds(route).includes(schoolId)).map(route=>route.id));
+    const routeIds=new Set(studentRoutes(schoolId).map(route=>route.id));
+    const wasEmei=S.filters.route===EMEI;
     if(!routeIds.has(S.filters.route))S.filters.route='';
     if(!routeIds.has(find('stops',S.filters.stop)?.rotaId))S.filters.stop='';
+    if(wasEmei&&S.filters.route!==EMEI){paintSnapshot();return;}
     syncStudentFilters();updateStudentResults();return;
   }
   if(id==='filterRoute'){S.filters.route=target.value;S.filters.stop='';if(target.value===EMEI){loadEmei().then(()=>paintSnapshot()).catch(warn);return;}paintSnapshot();return;}
