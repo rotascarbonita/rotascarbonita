@@ -280,3 +280,40 @@
   .rm-pin-enter .rm-pin, .rm-road-enter, .rm-preview[open] :is(.rm-summary, .rm-preview-schools), .rm-breakdown[open] .rm-results, .rm-popup { animation: none; }
   .rm-road-enter { stroke-dasharray: none; }
 }
+
+@media screen and (max-width: 870px) {
+  .rm-operational .rm-side {
+    --ink: var(--rc-text);
+    --control-line: var(--rc-hairline);
+    border-radius: 20px;
+    background: var(--rc-surface);
+    box-shadow: 0 6px 28px rgb(4 20 48 / 20%);
+  }
+  .rm-operational .rm-disclosure { color: var(--rc-text); background: var(--rc-surface); }
+  .rm-operational .rm-disclosure::before { background: var(--rc-text-secondary); opacity: .55; }
+  .rm-operational :is(.rm-controls,.rm-selection,.rm-filters label) { min-width: 0; }
+  .rm-operational select[data-rm-route] {
+    width: 100%; max-width: 100%; min-width: 0; white-space: nowrap; overflow: hidden;
+    text-overflow: ellipsis; color: var(--rc-text); background-color: var(--rc-surface-raised);
+  }
+  .rm-operational .rm-directions {
+    position: relative; isolation: isolate; padding: 4px; gap: 8px; background: var(--rc-surface-raised);
+  }
+  .rm-operational .rm-directions::before {
+    content: ""; position: absolute; inset: 4px auto 4px 4px; z-index: -1;
+    width: calc(50% - 8px); border-radius: 10px; background: #194b98;
+  }
+  .rm-operational .rm-directions:has([data-rm-direction="back"][aria-pressed="true"])::before {
+    transform: translateX(calc(100% + 8px));
+  }
+  .rm-operational .rm-directions .btn {
+    background: transparent; color: var(--rc-text); border: none; box-shadow: none;
+    padding-inline: 4px; min-height: 44px; min-width: 0;
+  }
+  .rm-operational .rm-directions .btn[aria-pressed="true"] { color: white; }
+  .rm-operational .rm-point-rows li::before { background: var(--rc-link); opacity: .45; }
+  @media (prefers-reduced-motion: no-preference) {
+    .rm-operational .rm-directions::before { transition: transform 200ms var(--rc-ease-out); }
+    .rm-operational .rm-directions .btn { transition: color 180ms ease; }
+  }
+}

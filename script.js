@@ -257,6 +257,57 @@ function loadBadgeDocument(){
 // ============================================================================
 // 3. INICIALIZAÇÃO
 // ============================================================================
+function setupLoginAppearance(contrastButton) {
+  const home = contrastButton.parentElement;
+  const root = document.documentElement;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  const originalColor = meta.content;
+  const mobile = matchMedia('(max-width: 710px)');
+  const monitorMobile = matchMedia('(max-width: 870px)');
+  const dark = matchMedia('(prefers-color-scheme: dark)');
+  let preference;
+  try { preference = localStorage.getItem('rc_theme'); } catch {}
+  function sync() {
+    const group = (mobile.matches && document.querySelector('#loginForm + .rc-appearance')) ||
+      (monitorMobile.matches && document.querySelector('.monitor-shell .rc-brandbar .rc-appearance'));
+    const secondary = monitorMobile.matches && document.querySelector('.monitor-shell :is(.rc-call-header, .scanner-body, .rc-students, .rc-reports, .monitor-profile, #routeMap)');
+    if (!group && !secondary) {
+      if (contrastButton.parentElement !== home) home.append(contrastButton);
+      const eye = document.querySelector('#loginForm .rc-eye[aria-pressed="true"]');
+      if (eye) {
+        eye.form.elements.password.type = 'password';
+        eye.setAttribute('aria-pressed', 'false');
+      }
+      root.removeAttribute('data-rc-theme');
+      meta.content = originalColor;
+      return;
+    }
+    if (!group) {
+      if (contrastButton.parentElement !== home) home.append(contrastButton);
+    } else if (contrastButton.parentElement !== group) {
+      if (group.closest('.rc-brandbar')) group.append(contrastButton);
+      else group.prepend(contrastButton);
+    }
+    const night = preference === 'dark' || (preference !== 'light' && dark.matches);
+    root.dataset.rcTheme = night ? 'dark' : 'light';
+    const themeButton = group?.querySelector('#themeToggle');
+    themeButton?.setAttribute('aria-pressed', String(night));
+    if (themeButton) themeButton.onclick = switchTheme;
+    meta.content = getComputedStyle(root).getPropertyValue('--rc-page').trim();
+  }
+  mobile.addEventListener('change', sync);
+  monitorMobile.addEventListener('change', sync);
+  dark.addEventListener('change', sync);
+  contrastButton.addEventListener('click', sync);
+  function switchTheme() {
+    preference = root.dataset.rcTheme === 'dark' ? 'light' : 'dark';
+    try { localStorage.setItem('rc_theme', preference); } catch {}
+    sync();
+  }
+  return sync;
+}
+let syncLoginAppearance;
+
 async function initializeRotas() {
   const toggle = document.getElementById('contrastToggle');
   let contrast = false;
@@ -264,6 +315,7 @@ async function initializeRotas() {
   function updateContrast() { document.documentElement.classList.toggle('high-contrast', contrast); toggle.setAttribute('aria-pressed', String(contrast)); }
   toggle.addEventListener('click', () => { contrast = !contrast; updateContrast(); try { localStorage.setItem('rc_contrast', contrast ? 'high' : 'normal'); } catch {} });
   updateContrast();
+  syncLoginAppearance = setupLoginAppearance(toggle);
   document.getElementById('rotasStartupRetry').addEventListener('click', () => window.location.reload());
   const status = document.getElementById('rotasStartupStatus');
   const loadingTimer = setTimeout(() => { status.textContent = 'Carregando Rotas Carbonita…'; }, 300);
@@ -495,7 +547,7 @@ function syncRouteMap(){
     retry.hidden=true;
     status.textContent='Carregando mapa…';
     try{
-      const module=await import(new URL('route-map.mjs?v=11&css=10',assetsBase).href);
+      const module=await import(new URL('route-map.mjs?v=12&css=11',assetsBase).href);
       if(routeMapRoot!==root||!root.isConnected)return;
       routeMapWorkspace??=module.createWorkspace();
       routeMapInstance=module.mountRouteMap(root,routeMapData(),routeMapWorkspace,{
@@ -512,7 +564,9 @@ function syncRouteMap(){
   void mount();
 }
 function routeMapScreen(){
-  return '<header class="rm-heading"><h1>Mapa de Rotas</h1>'+
+  const back=role()==='monitor'?'<button class="rc-small-only" type="button" data-act="nav" data-view="profile" aria-label="Voltar ao perfil">'+icon('chevron')+'</button>':'';
+  const title=back?'<span class="rc-wide">Mapa de Rotas</span><span class="rc-small-only">Mapa de rotas</span>':'Mapa de Rotas';
+  return '<header class="rm-heading">'+back+'<h1>'+title+'</h1>'+
     (role()==='monitor'?'':'<button class="btn small" type="button" data-act="print" aria-label="Imprimir mapa" title="Imprimir mapa">'+icon('print')+' <span>Imprimir</span></button>')+'</header>'+
     '<div id="routeMap"><p role="status">Carregando mapa…</p><button class="btn" type="button" hidden>Tentar novamente</button></div>';
 }
@@ -578,14 +632,39 @@ function render(){
     dock.hidden=!showDock;
     dock.toggleAttribute('inert',Boolean(S.modal));
   }
-  if(!S.token){S.view='';renderedView='';renderedMenu=false;renderedDisclosureContext='';renderedDisclosureModal=null;app.innerHTML=loginHtml();return;}
+  if(!S.token){
+    S.view='';renderedView='';renderedMenu=false;renderedDisclosureContext='';renderedDisclosureModal=null;
+    app.innerHTML=loginHtml();
+    syncLoginAppearance();
+    const form = document.getElementById('loginForm');
+    const eye = form.querySelector('.rc-eye');
+    eye.onclick = () => {
+      const password = form.elements.password;
+      const show = password.type === 'password';
+      password.type = show ? 'text' : 'password';
+      eye.setAttribute('aria-pressed', String(show));
+    };
+    const validate = ({target}) => {
+      if (!target.matches('input')) return;
+      const error = target.validity.valueMissing
+        ? (target.id === 'email' ? 'Informe seu e-mail.' : 'Informe sua senha.')
+        : target.validity.typeMismatch ? 'Digite um e-mail válido.' : '';
+      target.setAttribute('aria-invalid', String(Boolean(error)));
+      document.getElementById(target.id + 'Error').textContent = error;
+    };
+    form.addEventListener('invalid', validate, true);
+    form.oninput = event => { if (event.target.hasAttribute('aria-invalid')) validate(event); };
+    return;
+  }
   if(S.modal&&S.modal.type==='password'&&(!S.data||!S.data.schools)){
     app.innerHTML=`<main class="splash${openingDialog?' dialog-enter':''}" id="conteudo" tabindex="-1">${modalHtml()}</main>`;
+    syncLoginAppearance();
     $('modalTitle')?.focus();
     return;
   }
   if(!S.data){
     app.innerHTML=`<main class="snapshot-startup" id="conteudo" tabindex="-1">${snapshotPlaceholder()}</main>`;
+    syncLoginAppearance();
     return;
   }
   const monitor=role()==='monitor';
@@ -616,6 +695,14 @@ function render(){
   const showCallShortcut=monitor&&S.view!=='attendance'&&
     (S.view!=='dashboard'||!boardingRoutes(true).length);
   app.innerHTML=`<div class="shell${monitor?' monitor-shell':' admin-shell'}${S.menu?' menu-open':''}${openingMenu?' menu-enter':''}${openingDialog?' dialog-enter':''}">
+    ${monitor&&S.view==='dashboard'?`<header class="rc-brandbar" ${dialogOpen}>
+      <strong>Rotas Carbonita</strong>
+      <div class="rc-appearance" role="group" aria-label="Aparência">${themeToggleHtml()}</div>
+    </header>`:''}
+    ${monitor&&S.view==='attendance'?`<header class="rc-call-header" ${dialogOpen}>
+      <button type="button" data-act="nav" data-view="dashboard" aria-label="Voltar à visão geral"></button>
+      <h1>Chamada</h1>
+    </header>`:''}
     <div class="topbar" ${dialogOpen}>
       <div class="topbar-context">
         <button id="portalMenu" class="icon-btn mobile-menu" type="button" data-act="menu" aria-label="Menu de navegação" aria-controls="portalNav" aria-expanded="${S.menu}">${icon('menu')}</button>
@@ -642,6 +729,7 @@ function render(){
     </main>
     ${S.modal?modalHtml():''}
   </div>`;
+  syncLoginAppearance();
   const main=$('conteudo');
   mountStudentCards(main,cardLists);
   restoreDisclosures(main,panelStates);
@@ -685,6 +773,12 @@ function prepareMonitorAssets(){
   });
 }
 mobileMonitorDock.addEventListener('change',prepareMonitorAssets);
+mobileMonitorDock.addEventListener('change',()=>{
+  if(S.view==='students'&&role()==='monitor'&&!S.modal&&hasSnapshot())render();
+});
+function mobileStudents(){
+  return S.view==='students'&&role()==='monitor'&&mobileMonitorDock.matches;
+}
 function portalNavigation(monitor){
   const items=NAV.filter(([view])=>canSee(view));
   const buttons=items=>`${items.map(([v,ico])=>`<button type="button" class="nav-btn" ${S.view===v?'aria-current="page"':''} data-act="nav" data-view="${v}">${icon(ico)}${LABEL[v]}</button>`).join('')}`;
@@ -799,10 +893,12 @@ function paintSnapshot(reveal=false){
   const cardLists=[];
   template.innerHTML=snapshotContent(cardLists);
   const context=disclosureContext();
-  restoreDisclosures(template.content,disclosureStates(context===renderedDisclosureContext?area:null));
+  const states=disclosureStates(context===renderedDisclosureContext?area:null);
+  restoreDisclosures(template.content,states);
   renderedDisclosureContext=context;
   patchSections(area,template.content);
   mountStudentCards(area,cardLists);
+  if(mobileStudents())restoreDisclosures(area,states);
   area.classList.toggle('snapshot-reveal',reveal);
   announceStudentResults();
   updateLoadFeedback();
@@ -884,6 +980,10 @@ function snapshotPlaceholder(){
   const monitorHome=view==='dashboard'&&role()==='monitor';
   const summary=['dashboard','reports'].includes(view)&&!monitorHome;
   const students=view==='students'||view==='dashboard'&&!monitorHome;
+  if(mobileStudents())return `<div class="rc-students"><h1>Estudantes</h1></div>
+    <div class="snapshot-slot rc-student-loading skeleton${S.loadingVisible?'':' skeleton-waiting'}" role="status">
+      <span class="sr-only">Carregando estudantes…</span><i></i>${blocks(5,'student-card skeleton-card')}
+    </div>`;
   const status=S.data||!S.loadingVisible?'':'<span class="sr-only" role="status">Carregando o painel…</span>';
   return day+status+`<div class="snapshot-slot skeleton${S.loadingVisible?'':' skeleton-waiting'}" aria-hidden="true">
     ${day?'':'<div class="hero skeleton-heading"><i></i><i></i></div>'}
@@ -896,13 +996,13 @@ function monitorProfile(){
   return `<div class="hero"><h1>Perfil</h1></div>
     <section class="panel monitor-profile" aria-label="Conta da monitora">
       <div class="monitor-profile-identity">
-        <div class="avatar" aria-hidden="true">${E(initials(user().nome))}</div>
+        <div class="avatar" aria-hidden="true"><span class="rc-wide">${E(initials(user().nome))}</span><svg class="rc-small-only" viewBox="0 0 24 24"><circle cx="12" cy="7" r="5"/><path d="M3 22v-2c0-4 3.5-7 9-7s9 3 9 7v2Z"/></svg></div>
         <div><strong>${E(user().nome)}</strong><p>Monitor de transporte</p></div>
       </div>
       <div class="monitor-profile-actions">
-        <button class="btn" type="button" data-act="nav" data-view="routeMap">${icon('map')} Mapa de Rotas</button>
+        <button class="btn" type="button" data-act="nav" data-view="routeMap">${icon('map')} <span class="rc-wide">Mapa de Rotas</span><span class="rc-small-only">Mapa de rotas<small>Rotas e pontos</small></span></button>
         <button class="btn" type="button" data-act="password">${icon('lock')} Alterar senha</button>
-        <button class="btn danger" type="button" data-act="logout">${icon('logout')} Sair</button>
+        <button class="btn danger" type="button" data-act="logout">${icon('logout')} <span>Sair<span class="rc-small-only"> da conta</span></span></button>
       </div>
     </section>`;
 }
@@ -910,7 +1010,9 @@ function loginHtml(){
   return `<main class="auth-bg" id="conteudo" tabindex="-1">
     <div class="auth-layout">
       <section class="auth-intro" aria-labelledby="loginTitle">
-        <h1 id="loginTitle">Transporte escolar de Carbonita</h1>
+        <svg class="rc-mobile" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="15" rx="2"/><path d="M4 12h16M2 8h2m16 0h2M7 19v2m10-2v2M10 7h4M8 15.5h.1m7.9 0h.1"/></svg>
+        <h1 id="loginTitle"><span class="rc-desktop">Transporte escolar de Carbonita</span><span class="rc-mobile">Rotas Carbonita</span></h1>
+        <span class="rc-mobile">Prefeitura de Carbonita</span>
         <p>Consulte suas rotas e acompanhe os embarques dos estudantes.</p>
         <svg class="auth-route-art" viewBox="0 0 440 132" fill="none" aria-hidden="true">
           <path d="M18 103h101c29 0 36-11 51-31l5-7c13-18 25-27 49-27h173" stroke="currentColor" stroke-width="3" stroke-dasharray="3 9" stroke-linecap="round"/>
@@ -922,13 +1024,23 @@ function loginHtml(){
       </section>
       <section class="auth-card" aria-labelledby="accessTitle">
         <span class="auth-lock">${icon('lock')}</span>
-        <h2 id="accessTitle">Entrar no aplicativo</h2>
+        <h2 id="accessTitle"><span class="rc-desktop">Entrar no aplicativo</span><span class="rc-mobile">Acesse sua conta</span></h2>
         <p class="auth-sub">Use seu e-mail cadastrado e sua senha.</p>
         <form id="loginForm" aria-busy="${S.busy}">
-          <div class="field"><label for="email">E-mail</label><input id="email" name="email" type="email" inputmode="email" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="voce@exemplo.com" maxlength="254" required></div>
-          <div class="field"><label for="password">Senha</label><input id="password" name="password" type="password" autocomplete="current-password" placeholder="Sua senha" required></div>
-          <button class="btn primary auth-submit" type="submit" ${S.busy?'disabled':''}>${S.busy?'Entrando…':'Entrar no sistema'}${icon('chevron')}</button>
+          <div class="field"><label for="email">E-mail</label><input id="email" name="email" type="email" inputmode="email" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="voce@exemplo.com" maxlength="254" required aria-describedby="emailError"><small class="rc-mobile" id="emailError" aria-live="polite"></small></div>
+          <div class="field"><label for="password">Senha</label>
+            <div class="rc-secret"><input id="password" name="password" type="password" autocomplete="current-password" placeholder="Sua senha" required aria-describedby="passwordError">
+              <button class="rc-mobile rc-eye" type="button" aria-label="Mostrar senha" aria-pressed="false" aria-controls="password">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12Q12-4 22 12Q12 28 2 12Z"/><circle cx="12" cy="12" r="3"/><path d="M3 3l18 18"/></svg>
+              </button>
+            </div>
+            <small class="rc-mobile" id="passwordError" aria-live="polite"></small>
+          </div>
+          <button class="btn primary auth-submit" type="submit" ${S.busy?'disabled':''}><span>${S.busy?'Entrando…':'Entrar<span class="rc-desktop"> no sistema</span>'}</span>${icon('chevron')}</button>
         </form>
+        <div class="rc-mobile rc-appearance" role="group" aria-label="Aparência">
+          ${themeToggleHtml()}
+        </div>
       </section>
     </div>
   </main>`;
@@ -984,6 +1096,7 @@ const STUDENT_PAGE_SIZE=30;
 let studentPage=0, studentPageContext='';
 function studentResultFocus(active){
   const card=active.closest('.student-card');
+  if(card&&active.matches('summary'))return document.querySelector(`#studentResults [data-student-id="${CSS.escape(card.dataset.studentId)}"] summary`)||$('studentResultsTitle');
   if(!card&&!active.closest('.student-pagination'))return null;
   const replacement=card&&document.querySelector(
     `#studentResults [data-student-id="${CSS.escape(card.dataset.studentId)}"] [data-act="${CSS.escape(active.dataset.act||'')}"]`
@@ -997,10 +1110,12 @@ function updateStudentResults(){
   const items=filteredStudents();
   const cardLists=[];
   const active=document.activeElement;
+  const states=mobileStudents()?disclosureStates(results):null;
   const template=document.createElement('template');
   template.innerHTML=studentResults(S.view==='dashboard'?items.slice(0,12):items,cardLists,false);
   patchSections(results,template.content);
   mountStudentCards(results,cardLists);
+  if(states)restoreDisclosures(results,states);
   if(!active.isConnected)studentResultFocus(active)?.focus({preventScroll:true});
   announceStudentResults();
 }
@@ -1013,6 +1128,14 @@ function filtersHtml(){
     const select=`<select class="control" id="${id}" aria-label="Filtrar ${name.toLowerCase()}">${filterOptions(label,items,value)}</select>`;
     return `<div><label class="filter-label" for="${id}">${name}</label>${select}</div>`;
   }).join('');
+  if(mobileStudents()){
+    const filters=selectors+'<button type="button" class="btn" data-act="resetFilters">Limpar filtros</button>';
+    return `<div id="studentFilters" class="rc-student-filters">
+      <div class="search"><input type="search" class="control" id="searchStudents" aria-label="Buscar estudante" value="${E(S.filters.search)}" placeholder="Nome ou código do crachá" autocomplete="off"></div>
+      ${disclosure('student-filters','Filtros',`<div class="filters">${filters}</div>`)}
+      <span class="sr-only" id="studentResultStatus" role="status" aria-atomic="true"></span>
+    </div>`;
+  }
   return `<div class="panel" id="studentFilters"><div class="panel-head"><div><h2 class="panel-title">${title}</h2></div><button class="btn small" data-act="resetFilters">Limpar filtros</button></div><div class="filters"><div>${searchLabel}<div class="search"><input class="control" id="searchStudents" aria-label="Buscar estudante" value="${E(S.filters.search)}" placeholder="${admin?'Nome, turma ou crachá':'Nome ou código do crachá'}" autocomplete="off"></div></div>
   ${selectors}
   ${role()==='secretaria'&&S.view==='students'?`<div><label class="filter-label" for="f_archiveStatus">Situação</label>
@@ -1065,6 +1188,14 @@ function filteredStudents(){
   const items=mode==='active'?active:[...active,...archived];
   return items.filter(x=>(!f.school||x.escolaId===f.school)&&(!f.route||x.rotaId===f.route)&&(!f.stop||x.pontoId===f.stop)&&(!shift||x.turnos?.includes(shift))&&(!term||x.nome.toLowerCase().includes(term)||(badge.length>=3&&badgeSearchKey(x.crachaCodigo).includes(badge))||val('classes',x.turmaId).toLowerCase().includes(term))).sort((x,y)=>studentNameOrder.compare(x.nome,y.nome));
 }
+function compactStudent(s,school,route,metadata,actions){
+  const shifts=STUDENT_SHIFTS.filter(([value])=>s.turnos?.includes(value)).map(([,label])=>label);
+  const line=[school==='—'?'Escola a definir':school,...shifts].filter(Boolean).join(' · ');
+  const summary=`<span class="student-head"><span class="student-head-title"><b>${E(s.nome)}</b>
+    <small>${E(line)}</small><small>${icon('pin')}${E(String(route||'Sem rota').replaceAll(' — ',' · '))}</small></span></span>`;
+  const body=`${metadata?'<div class="detail-list">'+metadata+'</div>':''}<div class="student-actions">${actions}</div>`;
+  return `<article class="student-card" data-student-id="${E(s.id)}">${disclosure('student:'+s.id,summary,body)}</article>`;
+}
 function studentCard(s,fields){
   const [pending,school,route,stop,address,canManage,canAssign,canReplace,canArchive]=fields;
   if(s.archiveId){
@@ -1080,14 +1211,24 @@ function studentCard(s,fields){
   }
   if(S.view==='students'&&S.filters.route===EMEI){
     const order=s.emeiOrder;
+    if(mobileStudents()){
+      const edit=order?`<button type="button" class="link-btn" data-act="emeiEdit" data-id="${E(order)}">Editar estudante</button>`:'';
+      return compactStudent(s,school,emeiRoute.nome+(s.pendente?' · Cadastro pendente':''),detail('Cadastro',s.pendente?'Pendente':'Vinculado'),edit);
+    }
     return `<article class="student-card" data-student-id="${E(s.id)}"><div class="student-head"><div class="student-avatar">${E(initials(s.nome))}</div><div class="student-head-title"><b>${E(s.nome)}</b><small>${s.pendente?'Cadastro pendente':'Vinculado'}</small></div></div><div class="student-actions">${order?`<button type="button" class="link-btn" data-act="emeiEdit" data-id="${E(order)}">Editar estudante</button>`:''}</div></article>`;
   }
   const editButton=`<button type="button" class="link-btn" data-act="edit" data-type="student" data-id="${E(s.id)}" aria-label="${E((pending?'Definir rota e ponto de ':'Alterar rota ou ponto de ')+s.nome)}">${pending?'Definir rota e ponto':'Alterar rota ou ponto'}</button>`;
   const hasBadge=Boolean(s.qrToken&&s.crachaCodigo);
-  const badge=hasBadge?`<button type="button" class="link-btn" data-act="badge" data-id="${E(s.id)}">▦ Crachá QR</button>`:'';
+  const badge=hasBadge?`<button type="button" class="link-btn" data-act="badge" data-id="${E(s.id)}">${mobileStudents()?'Emitir crachá':'▦ Crachá QR'}</button>`:'';
   const replacement=hasBadge&&canReplace?`<button type="button" class="link-btn" data-act="replaceBadge" data-id="${E(s.id)}">Substituir crachá perdido</button>`:'';
   const archive=canArchive?`<div class="student-removal-actions">${replacement}<button type="button" class="link-btn student-remove" data-act="archiveStudent" data-type="archiveStudent" data-id="${E(s.id)}">${icon('trash')} Excluir aluno</button></div>`:replacement;
-  const actions=canManage?`<button type="button" class="link-btn" data-act="edit" data-type="student" data-id="${E(s.id)}">Editar estudante</button>${badge}${archive}`:canAssign?editButton:'';
+  const actions=canManage?`<button type="button" class="link-btn" data-act="edit" data-type="student" data-id="${E(s.id)}">${mobileStudents()?'Editar':'Editar estudante'}</button>${badge}${archive}`:canAssign?editButton:'';
+  if(mobileStudents()){
+    const metadata=detail('Crachá',s.crachaCodigo||'Atualize os dados')+detail('Turma',val('classes',s.turmaId))+
+      (address?detail('Logradouro',address):'')+detail('Ponto',stop)+
+      (s.responsavel?detail('Responsável',s.responsavel):'')+(s.celular?detail('Celular',s.celular):'');
+    return compactStudent(s,school,pending?'Sem rota':route,metadata,actions);
+  }
   return `<article class="student-card" data-student-id="${E(s.id)}"><div class="student-head"><div class="student-avatar">${E(initials(s.nome))}</div><div class="student-head-title"><b title="${E(s.nome)}">${E(s.nome)}</b><small>${E(school)}</small></div><span class="tag ${pending?'warn':''}">${pending?'Sem rota':'Vinculado'}</span></div><div class="detail-list">${detail('Código do crachá',s.crachaCodigo||'Atualize os dados')}${detail('Rota',route)}${address?detail('Logradouro',address):''}${detail('Ponto',stop)}${s.responsavel?detail('Responsável',s.responsavel):''}${s.celular?detail('Celular',s.celular):''}</div><div class="student-actions">${actions}</div></article>`;
 }
 function detail(label,value){return `<div class="detail-item"><span>${E(label)}</span><b title="${E(value)}">${E(value)}</b></div>`;}
@@ -1117,7 +1258,7 @@ function mountStudentCards(root,cardLists){
       const fields=[pending,val('schools',student.escolaId),val('routes',student.rotaId),
         val('stops',student.pontoId),canEdit()?student.logradouro:'',canManageStudent(student),
         role()==='monitor'&&pending,isActive(student),role()==='monitor'&&canManageStudent(student)];
-      const state=JSON.stringify([S.view,S.filters.route,student.emeiOrder,student.pendente,...fields,student.nome,student.crachaCodigo,
+      const state=JSON.stringify([mobileStudents()?[student.turnos,val('classes',student.turmaId)]:null,S.view,S.filters.route,student.emeiOrder,student.pendente,...fields,student.nome,student.crachaCodigo,
         Boolean(student.qrToken),student.responsavel,student.celular,student.archiveId,student.archivedAt,
         student.archivedBy,student.archiveReason,student.archiveDescription]);
       const node=previous.get(String(student.id));
@@ -1182,6 +1323,11 @@ function dashboard(cardLists){
 }
 function studentsScreen(cardLists){
   const actions = (canManageStudent() ? plus('student') : '') + (canEdit() ? '<button class="btn" data-act="studentImport">Importar planilha</button>' : '');
+  if(mobileStudents()){
+    const add=canManageStudent()?`<button class="btn primary" type="button" data-act="new" data-type="student">${icon('plus')} Cadastrar</button>`:'';
+    return `<div class="rc-students"><h1>Estudantes</h1>${add}</div>`+filtersHtml()+
+      `<div id="studentResults">${studentResults(filteredStudents(),cardLists)}</div>`+'<button class="btn small" type="button" data-act="print">Imprimir lista</button>'+(S.filters.route===EMEI?emeiManagement():'');
+  }
   return hero('Estudantes transportados','Cadastros e informações de transporte organizados por escola e rota.',actions) + filtersHtml() + `<div id="studentResults">${studentResults(filteredStudents(),cardLists)}</div>`+(S.filters.route===EMEI?emeiManagement():'');
 }
 function subtitles(type,obj){switch(type){case 'school':return 'Escola ativa';case 'class':return val('schools',obj.escolaId)+' · '+obj.ano;case 'route':return [routeSchoolNames(obj),obj.veiculo,!isActive(obj)?'Inativa':''].filter(Boolean).join(' · ');case 'stop':return val('routes',obj.rotaId)+' · Ordem '+obj.ordem;default:return '';}}
@@ -1232,10 +1378,18 @@ function chooseRoute(routes){
   if(!routes.some(r=>r.id===S.route))S.route=routes.length===1||role()!=='monitor'?(routes[0]?.id||''):'';
   return routes.find(r=>r.id===S.route);
 }
+function themeToggleHtml(){
+  return `<button type="button" id="themeToggle" aria-label="Modo escuro" aria-pressed="false">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 13a9 9 0 0 1-10-10 9 9 0 1 0 10 10Z"/></svg>
+  </button>`;
+}
 function routePicker(routes,route,withSchools=false){
   const schools=withSchools?routeSchoolNames(route):'';
   const detail=schools?`<small>${E(schools)}</small>`:'';
-  if(routes.length===1&&role()==='monitor')return `<div class="boarding-route boarding-route-fixed"><span>Rota</span><strong>${E(route.nome)}</strong>${detail}</div>`;
+  if(routes.length===1&&role()==='monitor'){
+    const compact=withSchools?`<span class="rc-route-name">${E(route.nome.replaceAll(' — ',' · '))}</span>`:'';
+    return `<div class="boarding-route boarding-route-fixed"><span>Rota</span><strong>${E(route.nome)}</strong>${compact}${detail}</div>`;
+  }
   return `<div class="boarding-route"><label for="callRoute">Rota</label><select class="control" id="callRoute">${route?'':'<option value="">Selecione sua rota</option>'}${options(routes,S.route)}</select>${detail}</div>`;
 }
 function compareStops(first,second){
@@ -1248,7 +1402,7 @@ function routePointsPanel(route,expanded=false){
   const body=`<p>Use os nomes dos locais para se orientar. Sequência cadastrada dos pontos:</p>
     ${points.length?`<ol class="route-point-list">${points.map(point=>`<li ${Number(point.ordem)>0?`value="${Number(point.ordem)}"`:''}><strong>${E(point.nome)}</strong></li>`).join('')}</ol>`:'<p>Nenhum ponto cadastrado para esta rota.</p>'}`;
   const key=JSON.stringify(['points',route.id]);
-  const label=`Pontos de referência · ${E(route.nome)} <span class="disclosure-meta">${points.length} pontos</span>`;
+  const label=`Pontos de referência<span class="point-route"> · ${E(route.nome)}</span> <span class="disclosure-meta">${points.length} pontos</span>`;
   return `<section class="panel route-guide" data-disclosure-context="${E(key)}">${disclosure(key,label,body,{open:expanded})}</section>`;
 }
 function canManageDay(route,day){
@@ -1271,9 +1425,12 @@ function boardingActions(route,day){
   else if(!isActive(route))hint='Selecione uma rota ativa para registrar embarques.';
   else if(S.year!==todayLocal().slice(0,4))hint='Selecione o ano letivo atual para registrar embarques.';
   else if(!available)hint='Selecione a data de hoje para registrar embarques.';
-  return `<div class="boarding-actions"><div class="boarding-directions">${Object.keys(DIRECTION).map(direction=>`
+  const home=role()==='monitor'&&S.view==='dashboard';
+  return `<div class="boarding-actions${home&&available?' rc-ready':''}"><div class="boarding-directions" data-current="${E(S.sentido)}">${Object.keys(DIRECTION).map(direction=>`
     <button type="button" class="direction-btn direction-${direction.toLowerCase()}" data-act="scan" data-direction="${direction}" aria-describedby="boardingHint" ${available?'':'disabled'}>
       <span class="direction-icon">${icon(direction==='IDA'?'graduation':'home')}</span><span><strong>${direction==='IDA'?'Ida':'Volta'}</strong><small>${direction==='IDA'?'Para a escola':'Para casa'}</small></span>
+      ${home?`<span class="rc-destination">${DIRECTION[direction]}</span>`:''}
+      ${role()==='monitor'&&S.view==='attendance'?`<span class="rc-read">Ler crachá · ${DIRECTION[direction]}</span>`:''}
       <span class="direction-arrow">${icon('chevron')}</span>
     </button>`).join('')}</div><p class="boarding-hint" id="boardingHint">${hint}</p></div>`;
 }
@@ -1316,7 +1473,7 @@ function monitorDashboard(){
     .map(shift=>shiftLabels.get(String(shift??'').trim().normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase())).filter(Boolean))];
   return `<div class="monitor-home">
     <header class="monitor-heading">
-      <div><time datetime="${day}">${dateHuman(day)}</time><h1>Embarques de hoje</h1></div>
+      <div><time datetime="${day}">${dateHuman(day)}</time><h1><span>Embarques de hoje</span><span class="rc-greeting">Olá${user()?.nome?', '+E(user().nome.trim().split(/\s+/)[0]):''}!</span></h1></div>
       <span class="monitor-heading-icon" aria-hidden="true">${icon('route')}</span>
     </header>
     ${routes.length?`<div class="monitor-grid">
@@ -1426,16 +1583,22 @@ function attendanceScreen(){
     return `<div class="call-row"><div class="student-avatar">${E(initials(s.nome))}</div><div class="list-main"><b>${E(s.nome)}</b><small>${s.pendente?'Cadastro pendente':s.crachaCodigo?E(s.crachaCodigo)+' · '+E(val('stops',call?call.pontoId:s.pontoId)):E(val('stops',call?call.pontoId:s.pontoId))}${source?' · '+source:''}${time?' · '+E(time):''}</small></div><span class="call-status ${E(status)}">${E({PRESENTE:'Presente',AUSENTE:'Ausente',PENDENTE:'Não registrado'}[status]||status)}</span>${editable&&isActive(s)&&!call?`<div class="call-actions"><button class="btn small" data-act="mark" data-id="${E(s.id)}" data-status="PRESENTE">✓ Presente</button><button class="btn small" data-act="mark" data-id="${E(s.id)}" data-status="AUSENTE">Ausente</button></div>`:''}</div>`;
   };
   return hero('Chamada do transporte','Escolha a data, a rota e a viagem para conferir a lista.')+
-    `<section class="panel attendance-panel"><div class="attendance-tools ${schoolFilter?'with-school-filter':''}">
+    `${role()==='monitor'?`<div class="rc-trip" role="group" aria-label="Exibir viagem">
+      ${Object.keys(DIRECTION).map(key=>`<button type="button" data-act="callTrip" data-direction="${key}" aria-pressed="${S.sentido===key}">${icon(key==='IDA'?'graduation':'home')}${DIRECTION[key]}</button>`).join('')}
+    </div>`:''}
+    <section class="panel attendance-panel">
+    ${role()==='monitor'?`<button type="button" class="rc-filters" data-act="callFilters" aria-expanded="${!!S.callFiltersOpen}" aria-controls="callFilters">Filtros · ${dateHuman(S.day)}</button>`:''}
+    <div id="callFilters" class="attendance-tools ${schoolFilter?'with-school-filter':''}">
       <div class="boarding-route"><label for="callDay">Data</label><input type="date" class="control" id="callDay" value="${E(S.day)}" max="${todayLocal()}"></div>
       ${routePicker(routes,route)}
       <div class="boarding-route"><label for="callDirection">Exibir viagem</label><select class="control" id="callDirection">${Object.keys(DIRECTION).map(key=>`<option value="${key}" ${S.sentido===key?'selected':''}>${DIRECTION[key]}</option>`).join('')}</select></div>
       ${schoolFilter}
+      ${role()==='monitor'?'<button type="button" class="btn rc-print" data-act="print">Imprimir chamada</button>':''}
     </div>
     ${points.length?`<div class="boarding-route attendance-point-filter"><label for="callStop">Ponto de referência</label><select class="control" id="callStop"><option value="">Todos os pontos</option>${points.map(point=>`<option value="${E(point.id)}" ${point.id===stopId?'selected':''}>${E(point.ordem?point.ordem+'. ':'')}${E(point.nome)}</option>`).join('')}</select></div>`:''}
     ${role()!=='escola'?`<div class="attendance-scan">${boardingActions(route,S.day)}${routeDayButton(route,S.day)}</div>`:''}</section>
     <div class="panel call-roster"><div class="panel-head"><div><div class="panel-title">Lista de chamada</div><div class="panel-sub">${items.length} estudantes · ${DIRECTION[S.sentido]}${route?' · '+E(route.nome)+' · '+dateHuman(S.day):''}${stopId?' · '+E(val('stops',stopId)):''}</div></div>${route?'<button class="btn small" data-act="export" data-what="calls">↓ CSV</button>':''}</div>
-    ${route?`<div class="tip call-summary"><b>${present}</b> presentes · <b>${absent}</b> ausentes · <b>${items.length-present-absent}</b> aguardando registro</div>`:''}
+    ${route?`<div class="tip call-summary"><b>${present}</b> presentes · <b>${absent}</b> ausentes · <b>${items.length-present-absent}</b> aguardando registro${role()==='monitor'&&items.length?`<progress aria-label="Registros na lista" value="${present+absent}" max="${items.length}"></progress>`:''}</div>`:''}
     ${groups.length?groups.map(([id,students])=>`<section class="school-roster">${schoolGroupHeading(id,students.length)}${students.map(row).join('')}</section>`).join(''):
       empty(route?'Nenhum estudante nesta lista':'Selecione uma rota',route?'Confira os filtros de escola e ponto e os vínculos dos estudantes.':'Escolha uma rota para conferir a chamada.')}</div>
     ${route?.id===EMEI?emeiManagement():routePointsPanel(route)}
@@ -1494,14 +1657,21 @@ function observeReportTables(){
 }
 function reportsScreen(){
   const pending=a('students').filter(student=>isActive(student)&&!student.rotaId);
-  const rows=routeSummary().map(({route,schools,total,points})=>`<tr>
+  const summary=routeSummary();
+  const mobile=role()==='monitor';
+  const cards=mobile?`<div class="rc-small-only rc-routes">${summary.map(({route,schools,total,points})=>`
+    <details><summary><strong>${E(route.nome.replaceAll(' — ',' · '))}</strong>
+      <small>${total} estudantes · ${points} pontos</small></summary>
+      <ul>${schools.map(s=>`<li>${E(s.nome)} <strong>${s.count}</strong></li>`).join('')||'<li>Sem escolas vinculadas</li>'}</ul>
+    </details>`).join('')||'<p>Nenhuma rota disponível.</p>'}</div>`:'';
+  const rows=summary.map(({route,schools,total,points})=>`<tr>
     <td><strong>${E(route.nome)}</strong></td><td>${total}</td>
     <td><ul class="school-counts">${schools.map(school=>`<li>${E(school.nome)} <strong>${school.count}</strong></li>`).join('')}</ul></td>
     <td>${points}</td></tr>`).join('');
-  return hero('Relatórios e impressão','Acompanhe os totais por rota e por escola.')+stats()+`
+  return (mobile?'<h1 class="rc-small-only rc-reports">Relatórios</h1>':'')+hero('Relatórios e impressão','Acompanhe os totais por rota e por escola.')+stats()+`
     <div class="panel report-panel"><div class="panel-head"><h2 class="panel-title" id="routeReportTitle">Consolidado por rota</h2>
       <button class="btn small report-export" data-act="export" data-what="routesSummary">Baixar CSV</button></div>
-      ${reportTable('routeReportTitle','<th>Rota</th><th>Estudantes ativos</th><th>Estudantes por escola</th><th>Pontos</th>',rows)}</div>
+      ${cards}${reportTable('routeReportTitle','<th>Rota</th><th>Estudantes ativos</th><th>Estudantes por escola</th><th>Pontos</th>',rows)}</div>
     <div class="panel"><div class="panel-head"><div><div class="panel-title">Aguardando definição de rota</div><div class="panel-sub">${pending.length} estudantes sem rota</div></div></div>
       ${pending.length?pending.map(s=>`<div class="list-row"><div class="list-main"><b>${E(s.nome)}</b><small>${E(val('schools',s.escolaId))} · ${E(val('classes',s.turmaId))}</small></div></div>`).join(''):empty('Todos os estudantes estão vinculados','Não há pendências de rota entre os estudantes visíveis.')}</div>
     ${role()==='secretaria'?`<div class="panel report-panel"><div class="panel-head"><div><h2 class="panel-title" id="auditReportTitle">Histórico recente de alterações</h2><div class="panel-sub">Últimos 80 eventos registrados</div></div></div>
@@ -1691,7 +1861,7 @@ function scannerNoticeText(m,state){
   if(m.error)return E(m.error);
   if(state==='error')return 'O sistema não confirmou o registro. Tente novamente.';
   const result=m.result;
-  if(!result)return m.mode==='live'?'Aproxime o QR Code do crachá.':'A imagem é lida no aparelho.';
+  if(!result)return role()==='monitor'&&mobileMonitorDock.matches?'Aguardando leitura':m.mode==='live'?'Aproxime o QR Code do crachá.':'A imagem é lida no aparelho.';
   const schoolName=find('schools',result.schoolId)?.nome;
   const check=state==='success'?'<svg class="scanner-check" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path pathLength="1" d="m5 12 4 4L19 6"/></svg>':'';
   const details=[result.studentName,result.badgeCode,schoolName,timeHuman(result.registradoEm)].filter(Boolean).join(' · ');
@@ -1729,10 +1899,16 @@ function scannerDialog(m){
     ${disclosure('scanner-'+m.mode,'Digitar código do crachá',
       `<form id="modalForm" data-form="scannerCode"><label for="scannerCode">Código do crachá</label><input class="control" id="scannerCode" name="code" placeholder="RC-7K9P-4M2A" value="${E(m.typed)}" maxlength="200" autocomplete="off" autocapitalize="off" spellcheck="false" required><button class="btn" type="submit" ${m.pending?'disabled aria-busy="true"':''}>Registrar</button></form>`,
       {id:'scannerManual',className:'scanner-manual',open:Boolean(m.typed&&m.error)})}
+    ${role()==='monitor'?'<button type="button" class="btn rc-finish" data-act="closeModal">Concluir leitura</button>':''}
   </div>`;
 }
 function modalHtml(){const m=S.modal;if(!m)return '';let body='',title='',sub='',submit='Salvar alterações';
   if(m.type==='password'){title='Alterar senha';sub=m.mandatory?'Por segurança, escolha uma senha individual para continuar.':'Atualize sua senha de acesso.';body=`<form id="modalForm" data-form="password">${field('current','Senha atual','','Senha atual','type="password" required autocomplete="current-password"')}${field('next','Nova senha (mínimo 12 caracteres)','','Nova senha','type="password" minlength="12" required autocomplete="new-password"')}${field('confirm','Confirme a nova senha','','Repita a nova senha','type="password" minlength="12" required autocomplete="new-password"')}${modalActions(m.mandatory)}</form>`;}
+  else if(m.type==='studentBadge'){
+    title='Emitir crachá';sub=val('students',m.id);
+    body=`<div class="modal-actions"><button type="button" class="btn" data-act="closeModal">Cancelar</button>
+      <button type="button" class="btn primary" data-act="printStudentBadge">Imprimir crachá</button></div>`;
+  }
   else if(m.type==='restoreStudent'){
     title='Restaurar aluno';sub=m.studentName;
     body=`<form id="modalForm" data-form="restoreStudent">
@@ -1747,7 +1923,7 @@ function modalHtml(){const m=S.modal;if(!m)return '';let body='',title='',sub=''
     title='Excluir aluno';sub=m.studentName;
     const other=m.reason==='outro';
     body=`<form id="modalForm" data-form="archiveStudent">
-      <p class="destructive-notice"><strong>O cadastro sairá das listas ativas.</strong> O histórico de presenças será mantido.</p>
+      <p class="destructive-notice"><strong>${mobileStudents()?'O cadastro sairá das listas ativas e poderá ser restaurado pela Secretaria.':'O cadastro sairá das listas ativas.'}</strong> O histórico de presenças será mantido.</p>
       ${selectField('reason','Motivo',ARCHIVE_STUDENT_REASONS.map(([id,nome])=>({id,nome})),m.reason,'Selecione um motivo','required')}
       <div class="field" id="archiveStudentDescription" ${other?'':'hidden'}>
         <label for="archiveDescription">Descrição do motivo (obrigatória)</label>
@@ -1759,7 +1935,7 @@ function modalHtml(){const m=S.modal;if(!m)return '';let body='',title='',sub=''
   }
   else if(m.type==='replaceBadge'){
     title='Substituir crachá perdido';sub=val('students',m.id);
-    body=`<form id="modalForm" data-form="replaceBadge"><p>Crachá atual <strong>${E(m.currentCode)}</strong></p><p>O código e o QR antigos serão cancelados. O novo crachá terá outro código. As chamadas já registradas serão preservadas.</p>${modalActions(false,'Cancelar antigo e emitir novo')}</form>`;
+    body=`<form id="modalForm" data-form="replaceBadge"><p>Crachá atual <strong>${E(m.currentCode)}</strong></p><p>${mobileStudents()?'O novo código substituirá o atual e invalidará o QR antigo.':'O código e o QR antigos serão cancelados. O novo crachá terá outro código.'} As chamadas já registradas serão preservadas.</p>${modalActions(false,mobileStudents()?'Substituir crachá':'Cancelar antigo e emitir novo')}</form>`;
   }
   else if(m.type==='year'){
 title='Novo ano letivo';sub='Os estudantes antigos permanecem no histórico. Cadastre turmas, rotas e estudantes para o novo ano.';body=`<form id="modalForm" data-form="year">${field('year','Ano letivo',String(Number(S.year)+1),'Ex.: 2027','pattern="20[0-9]{2}" required')}${modalActions()}</form>`;}
@@ -1831,7 +2007,9 @@ title='Novo ano letivo';sub='Os estudantes antigos permanecem no histórico. Cad
       body=`<form id="modalForm" data-form="${E(type)}"${adminForm()?' class="admin-form"':''}>${requirements}<div class="form-grid">${body}</div>${modalActions(false,submit)}</form>`;
     }
   }
-  return `<div class="modal-mask" data-act="overlay"><div class="modal ${['scanner','replaceBadge'].includes(m.type)?'':'form-dialog'} ${m.type==='studentImport'?'import-modal':['scanner','absence','routeDay','assign','monitorSetup'].includes(m.type)?'transport-modal':''}" role="dialog" aria-modal="true" aria-labelledby="modalTitle"><div class="modal-head"><div><h2 id="modalTitle" tabindex="-1">${E(title)}</h2><p>${E(sub)}</p></div>${m.mandatory?'':`<button class="icon-btn" data-act="closeModal" type="button" aria-label="Fechar">${icon('close')}</button>`}</div>${body}</div></div>`;
+  const sheet=S.view==='students'&&(['restoreStudent','studentImport'].includes(m.type)||
+    role()==='monitor'&&['student','emeiStudent','archiveStudent','replaceBadge','studentBadge'].includes(m.type));
+  return `<div class="modal-mask${sheet?' rc-student-sheet':''}" data-act="overlay"><div class="modal ${['scanner','replaceBadge'].includes(m.type)?'':'form-dialog'} ${m.type==='studentImport'?'import-modal':['scanner','absence','routeDay','assign','monitorSetup'].includes(m.type)?'transport-modal':''}" role="dialog" aria-modal="true" aria-labelledby="modalTitle"><div class="modal-head"><div><h2 id="modalTitle" tabindex="-1">${E(title)}</h2><p>${E(sub)}</p></div>${m.mandatory?'':`<button class="icon-btn" data-act="closeModal" type="button" aria-label="Fechar">${icon('close')}</button>`}</div>${body}</div></div>`;
 }
 function modalActions(mandatory=false,label='Salvar alterações'){return `<div class="modal-actions">${mandatory?'<button class="btn ghost" type="button" data-act="logout">← Voltar ao login</button>':'<button class="btn" type="button" data-act="closeModal">Cancelar</button>'}<button class="btn primary" type="submit" ${S.busy?'disabled aria-busy="true"':''}>${S.busy?'Salvando…':label}</button></div>`;}
 function csvCell(value){
@@ -2023,6 +2201,10 @@ async function closeModal(){
       (button.dataset.id || null) === m.id
     );
     trigger?.focus({preventScroll:true});
+  }
+  if(mobileStudents()&&['studentBadge','replaceBadge','emeiStudent'].includes(m.type)){
+    const action={studentBadge:'badge',replaceBadge:'replaceBadge',emeiStudent:'emeiEdit'}[m.type];
+    document.querySelector(`#studentResults [data-act="${action}"][data-id="${CSS.escape(String(m.id??m.ordem))}"]`)?.focus({preventScroll:true});
   }
   if(m.type==='studentImport')document.querySelector('[data-act="studentImport"]')?.focus();
   if(m.type==='scanner'){
@@ -2378,6 +2560,19 @@ async function saveScan(m,code,typed=false){
 }
 async function handleClick(e){const b=e.target.closest('[data-act]');if(!b)return;const act=b.dataset.act,id=b.dataset.id,type=b.dataset.type;
   if(closingDialog||(S.modal&&S.busy))return;
+  if(act==='callFilters'){
+    S.callFiltersOpen=b.getAttribute('aria-expanded')!=='true';
+    b.setAttribute('aria-expanded',String(S.callFiltersOpen));
+    return;
+  }
+  if(act==='callTrip'){
+    const select=$('callDirection');
+    if(select.value!==b.dataset.direction){
+      select.value=b.dataset.direction;
+      select.dispatchEvent(new Event('change',{bubbles:true}));
+    }
+    return;
+  }
   if (act === 'studentImport') { openStudentImport(); return; }
   if (act === 'resetStudentImport' && S.modal?.type === 'studentImport') {
     const { year, escolaId } = S.modal;
@@ -2417,6 +2612,14 @@ async function handleClick(e){const b=e.target.closest('[data-act]');if(!b)retur
     S.modal={type:'mergeRoutes',id};render();$('f_secondaryId')?.focus();return;
   }
   if(act==='closeModal'){await closeModal();return;}
+  if(act==='badge'&&mobileStudents()){
+    const student=find('students',id);
+    if(!student||!canManageStudent(student)||!student.qrToken||!student.crachaCodigo)return;
+    S.modal={type:'studentBadge',id};render();return;
+  }
+  if(act==='printStudentBadge'&&S.modal?.type==='studentBadge'){
+    await printBadge(S.modal.id);return;
+  }
   if(act==='badge'){await printBadge(id);return;}
   if(act==='replaceBadge'){const student=find('students',id);if(!student||!canManageStudent(student)||!student.crachaCodigo||!isActive(student))return;stopCamera();S.modal={type:'replaceBadge',id,currentCode:student.crachaCodigo};render();return;}
   if(act==='archiveStudent'){
@@ -2673,7 +2876,12 @@ function handleChange(e){const target=e.target,id=target.id;
   if(id==='filterRoute'){S.filters.route=target.value;S.filters.stop='';if(target.value===EMEI){loadEmei().then(()=>paintSnapshot()).catch(warn);return;}paintSnapshot();return;}
   if(id==='filterStop'){S.filters.stop=target.value;updateStudentResults();return;}
   if(id==='filterShift'){S.filters.shift=target.value;updateStudentResults();return;}
-  if(id==='callDirection'){S.sentido=target.value;discardScanner();paintSnapshot();return;}
+  if(id==='callDirection'){
+    S.sentido=target.value;
+    // Mantém o controle montado durante paintSnapshot para animar o indicador.
+    document.querySelectorAll('.rc-trip button').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.direction===S.sentido)));
+    discardScanner();paintSnapshot();return;
+  }
   if(id==='callRoute'){S.route=target.value;S.callSchool='';S.callStop='';discardScanner();if(S.route===EMEI){loadEmei().then(()=>paintSnapshot()).catch(warn);return;}paintSnapshot();return;}
   if(id==='callSchool'){S.callSchool=target.value;paintSnapshot();return;}
   if(id==='callStop'){S.callStop=target.value;paintSnapshot();return;}
