@@ -214,7 +214,46 @@
 .monitor-shell :is(.rc-brandbar, .rc-greeting, .rc-destination, .rc-route-name) { display: none; }
 
 @media screen and (max-width: 870px) {
-  body:has(.monitor-shell, .snapshot-startup) :is(#siteHeader, #siteFooter) { display: none; }
+  body:has(.monitor-shell, .snapshot-startup, #rotasStartup, #loginForm) :is(#siteHeader, #siteFooter) { display: none; }
+  html:has(.monitor-shell, .snapshot-startup, #rotasStartup, #loginForm),
+  body:has(.monitor-shell, .snapshot-startup, #rotasStartup, #loginForm),
+  #app:has(.monitor-shell, .snapshot-startup, #rotasStartup, #loginForm),
+  .monitor-shell {
+    margin-top: 0;
+    padding-top: 0;
+  }
+  html:has(#rotasStartup, .snapshot-startup, #loginForm, .monitor-shell :is(.rc-brandbar, .rc-call-header, .scanner-body, #routeMap)) {
+    background-color: #194b98;
+  }
+  body:has(#rotasStartup, .snapshot-startup, #loginForm) {
+    background: var(--rc-page, var(--canvas));
+  }
+  .auth-bg:has(#loginForm) {
+    align-items: start;
+    padding-top: env(safe-area-inset-top, 0px);
+    background: linear-gradient(#194b98 0 100%) top / 100% calc(56px + env(safe-area-inset-top, 0px)) no-repeat;
+  }
+  .auth-bg:has(#loginForm) .auth-layout {
+    border-top: 0;
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
+  }
+  .auth-bg:has(#loginForm) .auth-intro { background: #194b98; }
+  .splash:has(#rotasStartup), .snapshot-startup {
+    background-image: linear-gradient(#194b98 0 100%);
+    background-repeat: no-repeat;
+    background-size: 100% calc(56px + env(safe-area-inset-top, 0px));
+  }
+  .snapshot-startup {
+    padding-top: calc(72px + env(safe-area-inset-top, 0px));
+  }
+  .monitor-shell :is(.rc-brandbar, .rc-call-header, .rm-heading, .modal:has(> .scanner-body) .modal-head) {
+    top: 0;
+    margin-top: 0;
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
+    background-color: #194b98;
+  }
   body:has(.monitor-shell) #toast {
     inset-inline: 0;
     margin-inline: auto;
@@ -296,7 +335,7 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--rc-space-label);
-    padding: calc(4px + env(safe-area-inset-top)) var(--rc-gutter) var(--rc-space-label);
+    padding: env(safe-area-inset-top, 0px) var(--rc-gutter) var(--rc-space-label);
     background: var(--rc-brand);
     color: white;
     font-size: clamp(1.0625rem, 5.5vw, 1.375rem);

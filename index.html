@@ -5,13 +5,18 @@
  
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="referrer" content="strict-origin-when-cross-origin">
-<meta name="theme-color" content="#071d41">
+<meta name="theme-color" content="#194b98">
+<script>
+  if (!matchMedia('(max-width: 870px)').matches) {
+    document.querySelector('meta[name="theme-color"]').content = '#071d41';
+  }
+</script>
 <meta name="description" content="Rotas, embarques e chamadas do transporte escolar de Carbonita.">
 <title>Rotas Carbonita | Transporte Escolar</title> 
 <link rel="icon" type="image/svg+xml" href="./favicon.svg">
 <link rel="stylesheet" href="./styles.css?v=21">
 <link rel="stylesheet" href="./assets/monitor-dock.css?v=5">
-<link rel="stylesheet" href="./assets/mobile-system.css?v=6">
+<link rel="stylesheet" href="./assets/mobile-system.css?v=7">
 </head>
 <body>
 <header id="siteHeader" class="site-header">
@@ -59,6 +64,6 @@
 <div id="toast" role="status" aria-live="polite"></div>
 
 <script defer src="./assets/supabase-sdk.js?v=1"></script>
-<script defer src="./script.js?v=38"></script>
+<script defer src="./script.js?v=39"></script>
 </body>
 </html>

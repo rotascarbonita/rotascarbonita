@@ -261,7 +261,6 @@ function setupLoginAppearance(contrastButton) {
   const home = contrastButton.parentElement;
   const root = document.documentElement;
   const meta = document.querySelector('meta[name="theme-color"]');
-  const originalColor = meta.content;
   const mobile = matchMedia('(max-width: 710px)');
   const monitorMobile = matchMedia('(max-width: 870px)');
   const dark = matchMedia('(prefers-color-scheme: dark)');
@@ -279,7 +278,8 @@ function setupLoginAppearance(contrastButton) {
         eye.setAttribute('aria-pressed', 'false');
       }
       root.removeAttribute('data-rc-theme');
-      meta.content = originalColor;
+      meta.content = monitorMobile.matches && document.querySelector('#rotasStartup, .snapshot-startup, #loginForm')
+        ? '#194b98' : '#071d41';
       return;
     }
     if (!group) {
@@ -293,7 +293,8 @@ function setupLoginAppearance(contrastButton) {
     const themeButton = group?.querySelector('#themeToggle');
     themeButton?.setAttribute('aria-pressed', String(night));
     if (themeButton) themeButton.onclick = switchTheme;
-    meta.content = getComputedStyle(root).getPropertyValue('--rc-page').trim();
+    const blueTop = document.querySelector('#loginForm, .monitor-shell :is(.rc-brandbar, .rc-call-header, .scanner-body, #routeMap)');
+    meta.content = blueTop ? '#194b98' : getComputedStyle(root).getPropertyValue('--rc-page').trim();
   }
   mobile.addEventListener('change', sync);
   monitorMobile.addEventListener('change', sync);
