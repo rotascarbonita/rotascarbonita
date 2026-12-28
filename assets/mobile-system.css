@@ -226,15 +226,18 @@
   html:has(.monitor-shell) { background: var(--rc-page); }
   html:has(#rotasStartup, .snapshot-startup, #loginForm, .monitor-shell :is(.rc-brandbar, .rc-call-header, .scanner-body, #routeMap)),
   body:has(.monitor-shell > :is(.rc-brandbar, .rc-call-header)) {
-    background-color: #194b98;
+    background-color: var(--rc-brand, #194b98);
   }
   body:has(#rotasStartup, .snapshot-startup, #loginForm) {
-    background: var(--rc-page, var(--canvas));
+    background-color: var(--rc-page, var(--canvas));
+    background-image: linear-gradient(var(--rc-brand, #194b98) 0 100%);
+    background-repeat: no-repeat;
+    background-size: 100% calc(56px + env(safe-area-inset-top, 0px));
   }
   .auth-bg:has(#loginForm) {
     align-items: start;
     padding-top: 0;
-    background: linear-gradient(#194b98 0 100%) top / 100% calc(56px + env(safe-area-inset-top, 0px)) no-repeat;
+    background: linear-gradient(var(--rc-brand, #194b98) 0 100%) top / 100% calc(56px + env(safe-area-inset-top, 0px)) no-repeat;
   }
   .auth-bg:has(#loginForm) .auth-layout {
     animation: none;
@@ -243,10 +246,10 @@
     border-top-left-radius: 0;
     border-top-right-radius: 0;
   }
-  .auth-bg:has(#loginForm) .auth-intro { background: #194b98; }
+  .auth-bg:has(#loginForm) .auth-intro { background: var(--rc-brand, #194b98); }
   #loginError:not(:empty) { margin-top: 8px; color: var(--rc-danger); }
   .splash:has(#rotasStartup), .snapshot-startup {
-    background-image: linear-gradient(#194b98 0 100%);
+    background-image: linear-gradient(var(--rc-brand, #194b98) 0 100%);
     background-repeat: no-repeat;
     background-size: 100% calc(56px + env(safe-area-inset-top, 0px));
   }
@@ -258,7 +261,7 @@
     margin-top: 0;
     border-radius: 0;
     border-top: 0;
-    background-color: #194b98;
+    background-color: var(--rc-brand, #194b98);
   }
   body:has(.monitor-shell) #toast {
     inset-inline: 0;
@@ -337,6 +340,9 @@
   [data-rc-theme] .monitor-shell [data-act="refresh"]::after { content: "Atualizar"; }
   [data-rc-theme] .monitor-shell .rc-brandbar {
     grid-area: brand;
+    position: relative;
+    z-index: 1;
+    margin-bottom: -1px;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -367,8 +373,8 @@
   .rc-brandbar button:focus-visible { outline: 3px solid white; outline-offset: -4px; }
   [data-rc-theme] .monitor-shell .main .content { padding-block: 0 var(--rc-space-group); }
   .monitor-home .monitor-heading {
-    margin: 0 calc(-1 * var(--rc-gutter)) var(--rc-space-block);
-    padding: var(--rc-space-label) var(--rc-gutter) calc(var(--rc-space-block) + 5px);
+    margin: -1px calc(-1 * var(--rc-gutter)) var(--rc-space-block);
+    padding: calc(var(--rc-space-label) + 1px) var(--rc-gutter) calc(var(--rc-space-block) + 5px);
     background: var(--rc-brand);
     border-radius: 0 0 20px 20px;
     color: white;

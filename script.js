@@ -260,7 +260,17 @@ function loadBadgeDocument(){
 function setupLoginAppearance(contrastButton) {
   const home = contrastButton.parentElement;
   const root = document.documentElement;
-  const meta = document.querySelector('meta[name="theme-color"]');
+  let meta = document.querySelector('meta[name="theme-color"]');
+  function brandColor() {
+    return getComputedStyle(root).getPropertyValue('--rc-brand').trim() || '#194b98';
+  }
+  function setThemeColor(color) {
+    if (meta.content === color) return;
+    const nextMeta = meta.cloneNode(false);
+    nextMeta.content = color;
+    meta.replaceWith(nextMeta);
+    meta = nextMeta;
+  }
   const monitorMobile = matchMedia('(max-width: 870px)');
   const dark = matchMedia('(prefers-color-scheme: dark)');
   let preference;
@@ -277,8 +287,8 @@ function setupLoginAppearance(contrastButton) {
         eye.setAttribute('aria-pressed', 'false');
       }
       root.removeAttribute('data-rc-theme');
-      meta.content = monitorMobile.matches && document.querySelector('#rotasStartup, .snapshot-startup, #loginForm')
-        ? '#194b98' : '#071d41';
+      setThemeColor(monitorMobile.matches && document.querySelector('#rotasStartup, .snapshot-startup, #loginForm')
+        ? brandColor() : '#071d41');
       return;
     }
     if (!group) {
@@ -294,7 +304,7 @@ function setupLoginAppearance(contrastButton) {
     if (themeButton) themeButton.onclick = switchTheme;
     const lightTop = shell && ['students', 'reports', 'profile'].includes(shell.dataset.view)
       && !shell.querySelector('.scanner-body');
-    meta.content = lightTop ? getComputedStyle(root).getPropertyValue('--rc-page').trim() : '#194b98';
+    setThemeColor(lightTop ? getComputedStyle(root).getPropertyValue('--rc-page').trim() : brandColor());
   }
   monitorMobile.addEventListener('change', sync);
   dark.addEventListener('change', sync);
