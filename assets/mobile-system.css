@@ -228,23 +228,37 @@
   body:has(.monitor-shell > :is(.rc-brandbar, .rc-call-header)) {
     background-color: var(--rc-brand, #194b98);
   }
-  body:has(#rotasStartup, .snapshot-startup, #loginForm) {
+  body:has(#rotasStartup, .snapshot-startup) {
     background-color: var(--rc-page, var(--canvas));
     background-image: linear-gradient(var(--rc-brand, #194b98) 0 100%);
     background-repeat: no-repeat;
     background-size: 100% calc(56px + env(safe-area-inset-top, 0px));
   }
+  body:has(#loginForm),
+  .auth-bg:has(#loginForm) {
+    background: var(--rc-page);
+  }
   .auth-bg:has(#loginForm) {
     align-items: start;
+    padding-inline: 0;
     padding-top: 0;
-    background: linear-gradient(var(--rc-brand, #194b98) 0 100%) top / 100% calc(56px + env(safe-area-inset-top, 0px)) no-repeat;
   }
   .auth-bg:has(#loginForm) .auth-layout {
     animation: none;
+    width: 100%;
+    max-width: 100%;
     margin-top: 0;
     border-top: 0;
-    border-top-left-radius: 0;
-    border-top-right-radius: 0;
+    border-inline: 0;
+    border-radius: 0;
+  }
+  .auth-bg:has(#loginForm) .auth-card {
+    padding-inline: var(--rc-gutter);
+  }
+  .auth-bg:has(#loginForm) .auth-card > * {
+    width: 100%;
+    max-width: 390px;
+    margin-inline: auto;
   }
   .auth-bg:has(#loginForm) .auth-intro { background: var(--rc-brand, #194b98); }
   #loginError:not(:empty) { margin-top: 8px; color: var(--rc-danger); }
