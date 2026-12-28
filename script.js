@@ -389,7 +389,12 @@ function timeHuman(s){
   return s&&!isNaN(date.getTime())?new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit'}).format(date):'';
 }
 function api(action,data={},signal){return window.rotasBackend.api(action,data,signal);}
-function message(text,isError=false){const wrap=$('toast');if(!wrap)return;const t=document.createElement('div');t.className='toast'+(isError?' error':'');t.textContent=text;wrap.append(t);setTimeout(()=>t.remove(),4500);}
+function message(text,isError=false){
+  const wrap=$('toast');if(!wrap)return;
+  const t=document.createElement('div');
+  t.className='toast'+(isError?' error':'');t.textContent=text;wrap.append(t);
+  setTimeout(()=>t.remove(),!isError&&role()==='monitor'&&mobileMonitorDock.matches?2500:4500);
+}
 function sessionEnded(msg){return /Sessão expirada|Sessão inválida|Usuário (?:desativado|inativo)|usuário inativo/i.test(msg);}
 function warn(e){const msg=e&&e.message||String(e);message(msg,true);if(sessionEnded(msg))logout();}
 async function load(showFeedback=false){
@@ -997,7 +1002,7 @@ function monitorProfile(){
     <section class="panel monitor-profile" aria-label="Conta da monitora">
       <div class="monitor-profile-identity">
         <div class="avatar" aria-hidden="true"><span class="rc-wide">${E(initials(user().nome))}</span><svg class="rc-small-only" viewBox="0 0 24 24"><circle cx="12" cy="7" r="5"/><path d="M3 22v-2c0-4 3.5-7 9-7s9 3 9 7v2Z"/></svg></div>
-        <div><strong>${E(user().nome)}</strong><p>Monitor de transporte</p></div>
+        <div><strong>${E(user().nome)}</strong><p>Monitor<span class="rc-small-only">(a)</span> de transporte</p></div>
       </div>
       <div class="monitor-profile-actions">
         <button class="btn" type="button" data-act="nav" data-view="routeMap">${icon('map')} <span class="rc-wide">Mapa de Rotas</span><span class="rc-small-only">Mapa de rotas<small>Rotas e pontos</small></span></button>
@@ -1188,6 +1193,11 @@ function filteredStudents(){
   const items=mode==='active'?active:[...active,...archived];
   return items.filter(x=>(!f.school||x.escolaId===f.school)&&(!f.route||x.rotaId===f.route)&&(!f.stop||x.pontoId===f.stop)&&(!shift||x.turnos?.includes(shift))&&(!term||x.nome.toLowerCase().includes(term)||(badge.length>=3&&badgeSearchKey(x.crachaCodigo).includes(badge))||val('classes',x.turmaId).toLowerCase().includes(term))).sort((x,y)=>studentNameOrder.compare(x.nome,y.nome));
 }
+function displayPhone(value){
+  const digits=String(value).replace(/\D/g,'');
+  const parts=digits.match(/^(?:55)?(\d{2})(\d{4,5})(\d{4})$/);
+  return parts?`(${parts[1]}) ${parts[2]}-${parts[3]}`:value;
+}
 function compactStudent(s,school,route,metadata,actions){
   const shifts=STUDENT_SHIFTS.filter(([value])=>s.turnos?.includes(value)).map(([,label])=>label);
   const line=[school==='—'?'Escola a definir':school,...shifts].filter(Boolean).join(' · ');
@@ -1224,9 +1234,9 @@ function studentCard(s,fields){
   const archive=canArchive?`<div class="student-removal-actions">${replacement}<button type="button" class="link-btn student-remove" data-act="archiveStudent" data-type="archiveStudent" data-id="${E(s.id)}">${icon('trash')} Excluir aluno</button></div>`:replacement;
   const actions=canManage?`<button type="button" class="link-btn" data-act="edit" data-type="student" data-id="${E(s.id)}">${mobileStudents()?'Editar':'Editar estudante'}</button>${badge}${archive}`:canAssign?editButton:'';
   if(mobileStudents()){
-    const metadata=detail('Crachá',s.crachaCodigo||'Atualize os dados')+detail('Turma',val('classes',s.turmaId))+
+    const metadata=detail('Crachá',s.crachaCodigo||'Atualize os dados')+detail('Turma',find('classes',s.turmaId)?.nome?.trim()||'Não informada')+
       (address?detail('Logradouro',address):'')+detail('Ponto',stop)+
-      (s.responsavel?detail('Responsável',s.responsavel):'')+(s.celular?detail('Celular',s.celular):'');
+      (s.responsavel?detail('Responsável',s.responsavel):'')+(s.celular?detail('Celular',displayPhone(s.celular)):'');
     return compactStudent(s,school,pending?'Sem rota':route,metadata,actions);
   }
   return `<article class="student-card" data-student-id="${E(s.id)}"><div class="student-head"><div class="student-avatar">${E(initials(s.nome))}</div><div class="student-head-title"><b title="${E(s.nome)}">${E(s.nome)}</b><small>${E(school)}</small></div><span class="tag ${pending?'warn':''}">${pending?'Sem rota':'Vinculado'}</span></div><div class="detail-list">${detail('Código do crachá',s.crachaCodigo||'Atualize os dados')}${detail('Rota',route)}${address?detail('Logradouro',address):''}${detail('Ponto',stop)}${s.responsavel?detail('Responsável',s.responsavel):''}${s.celular?detail('Celular',s.celular):''}</div><div class="student-actions">${actions}</div></article>`;
@@ -1384,13 +1394,16 @@ function themeToggleHtml(){
   </button>`;
 }
 function routePicker(routes,route,withSchools=false){
-  const schools=withSchools?routeSchoolNames(route):'';
-  const detail=schools?`<small>${E(schools)}</small>`:'';
+  const schools=withSchools?routeSchools(route):[];
+  const names=E(schools.map(s=>s.nome).join(' · '));
+  const compact=schools.length>1&&role()==='monitor';
+  const detail=names?`<small>${compact?`<span class="rc-wide">${names}</span><span class="rc-small-only">${schools.length} escolas</span>`:names}</small>`:'';
   if(routes.length===1&&role()==='monitor'){
     const compact=withSchools?`<span class="rc-route-name">${E(route.nome.replaceAll(' — ',' · '))}</span>`:'';
     return `<div class="boarding-route boarding-route-fixed"><span>Rota</span><strong>${E(route.nome)}</strong>${compact}${detail}</div>`;
   }
-  return `<div class="boarding-route"><label for="callRoute">Rota</label><select class="control" id="callRoute">${route?'':'<option value="">Selecione sua rota</option>'}${options(routes,S.route)}</select>${detail}</div>`;
+  const trigger=withSchools&&role()==='monitor'?`<button type="button" class="control rc-small-only" id="routeTrigger" aria-haspopup="dialog" data-act="pickRoute" data-type="routePicker">${E(route?.nome||'Selecione sua rota')}</button>`:'';
+  return `<div class="boarding-route"><label for="callRoute" class="${trigger?'rc-wide':''}">Rota</label>${trigger?'<label class="rc-small-only" for="routeTrigger">Rota</label>':''}<select class="control" id="callRoute">${route?'':'<option value="">Selecione sua rota</option>'}${options(routes,S.route)}</select>${trigger}${detail}</div>`;
 }
 function compareStops(first,second){
   const order=point=>Number(point.ordem)>0?Number(point.ordem):Infinity;
@@ -1670,6 +1683,7 @@ function reportsScreen(){
     <td>${points}</td></tr>`).join('');
   return (mobile?'<h1 class="rc-small-only rc-reports">Relatórios</h1>':'')+hero('Relatórios e impressão','Acompanhe os totais por rota e por escola.')+stats()+`
     <div class="panel report-panel"><div class="panel-head"><h2 class="panel-title" id="routeReportTitle">Consolidado por rota</h2>
+      ${mobile?`<div class="rc-small-only rc-report-actions"><button class="btn small" data-act="print">${icon('print')} Imprimir</button><button class="btn small" data-act="export" data-what="routesSummary">↓ CSV</button></div>`:''}
       <button class="btn small report-export" data-act="export" data-what="routesSummary">Baixar CSV</button></div>
       ${cards}${reportTable('routeReportTitle','<th>Rota</th><th>Estudantes ativos</th><th>Estudantes por escola</th><th>Pontos</th>',rows)}</div>
     <div class="panel"><div class="panel-head"><div><div class="panel-title">Aguardando definição de rota</div><div class="panel-sub">${pending.length} estudantes sem rota</div></div></div>
@@ -1904,6 +1918,13 @@ function scannerDialog(m){
 }
 function modalHtml(){const m=S.modal;if(!m)return '';let body='',title='',sub='',submit='Salvar alterações';
   if(m.type==='password'){title='Alterar senha';sub=m.mandatory?'Por segurança, escolha uma senha individual para continuar.':'Atualize sua senha de acesso.';body=`<form id="modalForm" data-form="password">${field('current','Senha atual','','Senha atual','type="password" required autocomplete="current-password"')}${field('next','Nova senha (mínimo 12 caracteres)','','Nova senha','type="password" minlength="12" required autocomplete="new-password"')}${field('confirm','Confirme a nova senha','','Repita a nova senha','type="password" minlength="12" required autocomplete="new-password"')}${modalActions(m.mandatory)}</form>`;}
+  else if(m.type==='routePicker'){
+    title='Escolher rota';
+    body=`<div class="rc-route-options">${boardingRoutes(true).map(r=>`
+      <button type="button" data-act="selectRoute" data-id="${E(r.id)}" aria-pressed="${r.id===S.route}">
+        ${E(r.nome)}${r.id===S.route?'<span aria-hidden="true">✓</span>':''}
+      </button>`).join('')}</div>`;
+  }
   else if(m.type==='studentBadge'){
     title='Emitir crachá';sub=val('students',m.id);
     body=`<div class="modal-actions"><button type="button" class="btn" data-act="closeModal">Cancelar</button>
@@ -2007,7 +2028,7 @@ title='Novo ano letivo';sub='Os estudantes antigos permanecem no histórico. Cad
       body=`<form id="modalForm" data-form="${E(type)}"${adminForm()?' class="admin-form"':''}>${requirements}<div class="form-grid">${body}</div>${modalActions(false,submit)}</form>`;
     }
   }
-  const sheet=S.view==='students'&&(['restoreStudent','studentImport'].includes(m.type)||
+  const sheet=m.type==='routePicker'||S.view==='students'&&(['restoreStudent','studentImport'].includes(m.type)||
     role()==='monitor'&&['student','emeiStudent','archiveStudent','replaceBadge','studentBadge'].includes(m.type));
   return `<div class="modal-mask${sheet?' rc-student-sheet':''}" data-act="overlay"><div class="modal ${['scanner','replaceBadge'].includes(m.type)?'':'form-dialog'} ${m.type==='studentImport'?'import-modal':['scanner','absence','routeDay','assign','monitorSetup'].includes(m.type)?'transport-modal':''}" role="dialog" aria-modal="true" aria-labelledby="modalTitle"><div class="modal-head"><div><h2 id="modalTitle" tabindex="-1">${E(title)}</h2><p>${E(sub)}</p></div>${m.mandatory?'':`<button class="icon-btn" data-act="closeModal" type="button" aria-label="Fechar">${icon('close')}</button>`}</div>${body}</div></div>`;
 }
@@ -2560,6 +2581,18 @@ async function saveScan(m,code,typed=false){
 }
 async function handleClick(e){const b=e.target.closest('[data-act]');if(!b)return;const act=b.dataset.act,id=b.dataset.id,type=b.dataset.type;
   if(closingDialog||(S.modal&&S.busy))return;
+  if(act==='pickRoute'&&role()==='monitor'&&mobileMonitorDock.matches){
+    S.modal={type:'routePicker',returnAction:act,id:null};render();return;
+  }
+  if(act==='selectRoute'&&S.modal?.type==='routePicker'){
+    await closeModal();
+    const select=$('callRoute');
+    if(select&&select.value!==id&&Array.from(select.options).some(option=>option.value===id)){
+      select.value=id;
+      select.dispatchEvent(new Event('change',{bubbles:true}));
+    }
+    return;
+  }
   if(act==='callFilters'){
     S.callFiltersOpen=b.getAttribute('aria-expanded')!=='true';
     b.setAttribute('aria-expanded',String(S.callFiltersOpen));
@@ -2585,6 +2618,7 @@ async function handleClick(e){const b=e.target.closest('[data-act]');if(!b)retur
   if(act==='menu'){S.menu=!S.menu;render();$('portalMenu')?.focus({preventScroll:true});return;}
   if(act==='nav'){
     if (b.dataset.view === S.view && !S.menu) return;
+    if(role()==='monitor'&&mobileMonitorDock.matches)$('toast')?.querySelectorAll('.toast:not(.error)').forEach(t=>t.remove());
     stopCamera();S.view=b.dataset.view;S.menu=false;S.modal=null;
     const day=todayLocal();
     if(role()==='monitor'&&S.view==='dashboard'&&S.data.day!==day){

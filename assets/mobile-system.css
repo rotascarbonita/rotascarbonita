@@ -214,7 +214,24 @@
 .monitor-shell :is(.rc-brandbar, .rc-greeting, .rc-destination, .rc-route-name) { display: none; }
 
 @media screen and (max-width: 870px) {
-  body:has(.monitor-shell) :is(#siteHeader, #siteFooter) { display: none; }
+  body:has(.monitor-shell, .snapshot-startup) :is(#siteHeader, #siteFooter) { display: none; }
+  body:has(.monitor-shell) #toast {
+    inset-inline: 0;
+    margin-inline: auto;
+    width: fit-content;
+    max-width: calc(100% - 32px);
+    bottom: calc(var(--measured-dock-clearance, 64px + env(safe-area-inset-bottom)) + 8px);
+  }
+  body:has(.monitor-shell) .toast {
+    width: fit-content;
+    max-width: 100%;
+    margin-inline: auto;
+    border-radius: 24px;
+    padding: 9px 16px;
+    overflow-wrap: anywhere;
+    text-align: center;
+  }
+  body:has(.monitor-shell) .toast:not(.error) { background: #123965; color: white; }
   .monitor-shell > .topbar { padding-block: var(--space-1); min-height: 52px; }
   .monitor-shell .topright :is(button, select) { min-height: 44px; }
 
@@ -351,7 +368,27 @@
   }
   .monitor-home .boarding-route:has(.rc-route-name) strong { display: none; }
   .monitor-home .boarding-route .rc-route-name { font-weight: 700; color: var(--rc-text); }
-  .monitor-home .boarding-route select {
+  .monitor-home .boarding-route small { white-space: normal; }
+  .monitor-home .boarding-route:has(#routeTrigger) select { display: none; }
+  .monitor-home .boarding-route #routeTrigger { text-align: start; height: auto; overflow-wrap: anywhere; }
+  .rc-route-options { padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
+  .rc-route-options button {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    min-height: 44px;
+    width: 100%;
+    padding: 10px 8px;
+    border: none;
+    border-top: 1px solid var(--line);
+    background: transparent;
+    color: var(--ink);
+    text-align: start;
+    overflow-wrap: anywhere;
+  }
+  .rc-route-options button[aria-pressed="true"] { color: var(--blue); font-weight: 700; }
+  .monitor-home .boarding-route select, .monitor-home .boarding-route #routeTrigger {
     grid-area: 2 / 1;
     min-height: 44px;
     appearance: none;
@@ -786,7 +823,8 @@
   .rc-students ~ #studentResults .student-head-title svg { width: 14px; height: 14px; vertical-align: -2px; margin-right: 4px; }
   .rc-students ~ #studentResults .disclosure-inner { margin-inline: 14px; padding: 10px 0 12px; border-top: 1px solid var(--rc-hairline); }
   .rc-students ~ #studentResults .detail-list { gap: 4px; line-height: 1.45; font-variant-numeric: tabular-nums; }
-  .rc-students ~ #studentResults .detail-item b { color: var(--rc-text); }
+  .rc-students ~ #studentResults .detail-item { display: grid; grid-template-columns: min(6rem, 38%) minmax(0,1fr); }
+  .rc-students ~ #studentResults .detail-item b { color: var(--rc-text); text-align: start; }
   .rc-students ~ #studentResults :is(.student-actions,.student-removal-actions) {
     grid-template-columns: repeat(2,minmax(0,1fr));
     gap: 8px;
@@ -933,6 +971,9 @@
   .rc-reports ~ .stats .stat-head { flex-wrap: wrap; color: var(--rc-text-secondary); }
   .rc-reports ~ .stats .stat-number, .rc-routes { font-variant-numeric: tabular-nums; color: var(--rc-text); }
   .rc-reports ~ .panel .panel-head { flex-wrap: wrap; gap: 8px; }
+  .monitor-shell .rc-reports ~ .hero, .rc-reports ~ .panel .report-export { display: none; }
+  .monitor-shell .rc-report-actions.rc-small-only { display: flex; flex-wrap: wrap; gap: 8px; }
+  .rc-report-actions .btn.small { min-height: 44px; }
   .rc-reports ~ .report-panel + .panel:has(.list-row) {
     background: color-mix(in srgb,var(--rc-warning) 8%,var(--rc-surface));
   }
