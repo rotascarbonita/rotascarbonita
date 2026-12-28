@@ -261,16 +261,15 @@ function setupLoginAppearance(contrastButton) {
   const home = contrastButton.parentElement;
   const root = document.documentElement;
   const meta = document.querySelector('meta[name="theme-color"]');
-  const mobile = matchMedia('(max-width: 710px)');
   const monitorMobile = matchMedia('(max-width: 870px)');
   const dark = matchMedia('(prefers-color-scheme: dark)');
   let preference;
   try { preference = localStorage.getItem('rc_theme'); } catch {}
   function sync() {
-    const group = (mobile.matches && document.querySelector('#loginForm + .rc-appearance')) ||
+    const group = (monitorMobile.matches && document.querySelector('#loginForm + .rc-appearance')) ||
       (monitorMobile.matches && document.querySelector('.monitor-shell .rc-brandbar .rc-appearance'));
-    const secondary = monitorMobile.matches && document.querySelector('.monitor-shell :is(.rc-call-header, .scanner-body, .rc-students, .rc-reports, .monitor-profile, #routeMap)');
-    if (!group && !secondary) {
+    const shell = monitorMobile.matches && document.querySelector('.monitor-shell');
+    if (!group && !shell) {
       if (contrastButton.parentElement !== home) home.append(contrastButton);
       const eye = document.querySelector('#loginForm .rc-eye[aria-pressed="true"]');
       if (eye) {
@@ -293,10 +292,10 @@ function setupLoginAppearance(contrastButton) {
     const themeButton = group?.querySelector('#themeToggle');
     themeButton?.setAttribute('aria-pressed', String(night));
     if (themeButton) themeButton.onclick = switchTheme;
-    const blueTop = document.querySelector('#loginForm, .monitor-shell :is(.rc-brandbar, .rc-call-header, .scanner-body, #routeMap)');
-    meta.content = blueTop ? '#194b98' : getComputedStyle(root).getPropertyValue('--rc-page').trim();
+    const lightTop = shell && ['students', 'reports', 'profile'].includes(shell.dataset.view)
+      && !shell.querySelector('.scanner-body');
+    meta.content = lightTop ? getComputedStyle(root).getPropertyValue('--rc-page').trim() : '#194b98';
   }
-  mobile.addEventListener('change', sync);
   monitorMobile.addEventListener('change', sync);
   dark.addEventListener('change', sync);
   contrastButton.addEventListener('click', sync);
@@ -659,7 +658,10 @@ function render(){
       document.getElementById(target.id + 'Error').textContent = error;
     };
     form.addEventListener('invalid', validate, true);
-    form.oninput = event => { if (event.target.hasAttribute('aria-invalid')) validate(event); };
+    form.oninput = event => {
+      form.querySelector('#loginError').textContent = '';
+      if (event.target.hasAttribute('aria-invalid')) validate(event);
+    };
     return;
   }
   if(S.modal&&S.modal.type==='password'&&(!S.data||!S.data.schools)){
@@ -700,7 +702,7 @@ function render(){
   const cardLists=[];
   const showCallShortcut=monitor&&S.view!=='attendance'&&
     (S.view!=='dashboard'||!boardingRoutes(true).length);
-  app.innerHTML=`<div class="shell${monitor?' monitor-shell':' admin-shell'}${S.menu?' menu-open':''}${openingMenu?' menu-enter':''}${openingDialog?' dialog-enter':''}">
+  app.innerHTML=`<div class="shell${monitor?' monitor-shell':' admin-shell'}${S.menu?' menu-open':''}${openingMenu?' menu-enter':''}${openingDialog?' dialog-enter':''}"${monitor?` data-view="${E(S.view)}"`:''}>
     ${monitor&&S.view==='dashboard'?`<header class="rc-brandbar" ${dialogOpen}>
       <strong>Rotas Carbonita</strong>
       <div class="rc-appearance" role="group" aria-label="Aparência">${themeToggleHtml()}</div>
@@ -1043,6 +1045,7 @@ function loginHtml(){
             <small class="rc-mobile" id="passwordError" aria-live="polite"></small>
           </div>
           <button class="btn primary auth-submit" type="submit" ${S.busy?'disabled':''}><span>${S.busy?'Entrando…':'Entrar<span class="rc-desktop"> no sistema</span>'}</span>${icon('chevron')}</button>
+          <div id="loginError" role="alert"></div>
         </form>
         <div class="rc-mobile rc-appearance" role="group" aria-label="Aparência">
           ${themeToggleHtml()}
@@ -2728,7 +2731,16 @@ async function handleClick(e){const b=e.target.closest('[data-act]');if(!b)retur
 async function handleSubmit(e){const form=e.target;e.preventDefault();
   if (S.busy || closingDialog || !form.isConnected) return;
   if(form.id==='loginForm'){
-    if(S.busy)return;S.busy=true;const x=formData(form);render();
+    S.busy=true;
+    const x=formData(form);
+    const error=form.querySelector('#loginError');
+    const submit=form.querySelector('.auth-submit');
+    if(mobileMonitorDock.matches){
+      error.textContent='';
+      form.setAttribute('aria-busy','true');
+      submit.disabled=true;
+      submit.firstElementChild.firstChild.nodeValue='Entrando…';
+    }else render();
     try{
       const r=await api('login',x);
       S.token='authenticated';
@@ -2743,6 +2755,13 @@ async function handleSubmit(e){const form=e.target;e.preventDefault();
       await load();
     }catch(err){
       S.busy=false;
+      if(!S.token&&mobileMonitorDock.matches&&form.isConnected){
+        form.setAttribute('aria-busy','false');
+        submit.disabled=false;
+        submit.firstElementChild.firstChild.nodeValue='Entrar';
+        error.textContent=err.message||String(err);
+        return;
+      }
       warn(err);
       render();
     }

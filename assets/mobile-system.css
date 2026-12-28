@@ -37,7 +37,7 @@
 }
 :root[data-rc-theme="dark"] {
   color-scheme: dark;
-  --rc-page: #0b1220;
+  --rc-page: #0d1523;
   --rc-surface: #131e31;
   --rc-surface-raised: #1b2942;
   --rc-surface-overlay: #243552;
@@ -90,7 +90,7 @@
 [data-rc-theme] body { background: var(--rc-page); }
 [data-rc-theme] :is(#siteHeader, #siteFooter) { display: none; }
 [data-rc-theme] .auth-bg {
-  padding: max(10px, env(safe-area-inset-top)) max(var(--rc-gutter), env(safe-area-inset-right))
+  padding: 0 max(var(--rc-gutter), env(safe-area-inset-right))
            max(10px, env(safe-area-inset-bottom)) max(var(--rc-gutter), env(safe-area-inset-left));
   grid-template-columns: minmax(0, 1fr);
   color: var(--rc-text);
@@ -115,7 +115,7 @@
   text-align: center;
   gap: var(--rc-space-group);
   min-height: clamp(135px, 26dvh, 196px);
-  padding: var(--rc-space-block);
+  padding: calc(var(--rc-space-block) + env(safe-area-inset-top, 0px)) var(--rc-space-block) var(--rc-space-block);
   background: var(--rc-brand);
   color: white;
   font-size: var(--rc-label);
@@ -196,7 +196,7 @@
   outline-offset: 2px;
 }
 @media (max-height: 650px) {
-  [data-rc-theme] .auth-intro { min-height: 112px; gap: var(--rc-space-pair); padding: 10px; }
+  [data-rc-theme] .auth-intro { min-height: 112px; gap: var(--rc-space-pair); padding: calc(10px + env(safe-area-inset-top, 0px)) 10px 10px; }
   [data-rc-theme] #loginForm .field { margin-top: var(--rc-space-group); }
   [data-rc-theme] .auth-bg .rc-appearance { margin-top: 26px; }
 }
@@ -221,8 +221,11 @@
   .monitor-shell {
     margin-top: 0;
     padding-top: 0;
+    border-top: 0;
   }
-  html:has(#rotasStartup, .snapshot-startup, #loginForm, .monitor-shell :is(.rc-brandbar, .rc-call-header, .scanner-body, #routeMap)) {
+  html:has(.monitor-shell) { background: var(--rc-page); }
+  html:has(#rotasStartup, .snapshot-startup, #loginForm, .monitor-shell :is(.rc-brandbar, .rc-call-header, .scanner-body, #routeMap)),
+  body:has(.monitor-shell > :is(.rc-brandbar, .rc-call-header)) {
     background-color: #194b98;
   }
   body:has(#rotasStartup, .snapshot-startup, #loginForm) {
@@ -230,15 +233,18 @@
   }
   .auth-bg:has(#loginForm) {
     align-items: start;
-    padding-top: env(safe-area-inset-top, 0px);
+    padding-top: 0;
     background: linear-gradient(#194b98 0 100%) top / 100% calc(56px + env(safe-area-inset-top, 0px)) no-repeat;
   }
   .auth-bg:has(#loginForm) .auth-layout {
+    animation: none;
+    margin-top: 0;
     border-top: 0;
     border-top-left-radius: 0;
     border-top-right-radius: 0;
   }
   .auth-bg:has(#loginForm) .auth-intro { background: #194b98; }
+  #loginError:not(:empty) { margin-top: 8px; color: var(--rc-danger); }
   .splash:has(#rotasStartup), .snapshot-startup {
     background-image: linear-gradient(#194b98 0 100%);
     background-repeat: no-repeat;
@@ -250,8 +256,8 @@
   .monitor-shell :is(.rc-brandbar, .rc-call-header, .rm-heading, .modal:has(> .scanner-body) .modal-head) {
     top: 0;
     margin-top: 0;
-    border-top-left-radius: 0;
-    border-top-right-radius: 0;
+    border-radius: 0;
+    border-top: 0;
     background-color: #194b98;
   }
   body:has(.monitor-shell) #toast {
