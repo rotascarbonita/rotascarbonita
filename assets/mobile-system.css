@@ -177,16 +177,48 @@
   font-weight: 650;
 }
 [data-rc-theme] #loginForm .auth-submit:disabled { cursor: progress; }
-[data-rc-theme] .auth-bg .rc-appearance {
+[data-rc-theme] :is(.auth-bg, .rc-brandbar) .rc-appearance {
   display: flex;
-  justify-content: flex-end;
+  flex: none;
+  align-items: center;
+  justify-content: center;
   gap: var(--rc-space-label);
-  margin-top: 34px;
 }
-[data-rc-theme] .rc-appearance button { width: 44px; height: 44px; margin: 0; gap: 0; font-size: 0; }
-[data-rc-theme] .rc-appearance button[aria-pressed="true"] {
-  background: var(--rc-surface-raised);
-  box-shadow: inset 0 0 0 1px currentColor;
+[data-rc-theme] .auth-bg .rc-appearance {
+  margin-top: var(--rc-space-block);
+  color: var(--rc-text-secondary);
+}
+[data-rc-theme] .rc-appearance button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  touch-action: manipulation;
+}
+[data-rc-theme] .rc-appearance button svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.rc-appearance .contrast-toggle span,
+.rc-appearance [aria-pressed="false"] .rc-sun,
+.rc-appearance [aria-pressed="true"] .rc-moon { display: none; }
+[data-rc-theme] .rc-appearance button:is(:active, [aria-pressed="true"]) {
+  background: color-mix(in srgb, currentColor 14%, transparent);
+}
+.high-contrast .rc-appearance button[aria-pressed="true"] {
+  border: 2px solid currentColor;
 }
 .high-contrast[data-rc-theme] :is(.auth-layout, #loginForm input, #loginForm .auth-submit) {
   border: 2px solid var(--rc-text);
@@ -198,7 +230,6 @@
 @media (max-height: 650px) {
   [data-rc-theme] .auth-intro { min-height: 112px; gap: var(--rc-space-pair); padding: calc(10px + env(safe-area-inset-top, 0px)) 10px 10px; }
   [data-rc-theme] #loginForm .field { margin-top: var(--rc-space-group); }
-  [data-rc-theme] .auth-bg .rc-appearance { margin-top: 26px; }
 }
 @media (prefers-reduced-motion: no-preference) {
   [data-rc-theme] .auth-bg button { transition: transform var(--rc-press) var(--rc-ease-out); }
@@ -234,18 +265,20 @@
     background-repeat: no-repeat;
     background-size: 100% calc(56px + env(safe-area-inset-top, 0px));
   }
-  body:has(#loginForm),
+  [data-rc-theme] body:has(#loginForm),
   .auth-bg:has(#loginForm) {
-    background: var(--rc-page);
+    background: var(--rc-surface);
   }
   .auth-bg:has(#loginForm) {
-    min-height: 100dvh;
     padding: 0;
-    display: block;
+    flex: 1 0 auto;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
   }
   .auth-bg:has(#loginForm) .auth-layout {
     animation: none;
-    min-height: 100dvh;
+    flex: 1 0 auto;
     display: flex;
     flex-direction: column;
     width: 100%;
@@ -260,17 +293,13 @@
     align-self: stretch;
     display: flex;
     flex-direction: column;
-    padding-inline: var(--rc-gutter);
+    padding-inline: max(var(--rc-gutter), env(safe-area-inset-left, 0px)) max(var(--rc-gutter), env(safe-area-inset-right, 0px));
     padding-bottom: max(20px, env(safe-area-inset-bottom, 0px));
   }
   .auth-bg:has(#loginForm) .auth-card > * {
     width: 100%;
     max-width: 390px;
     margin-inline: auto;
-  }
-  .auth-bg:has(#loginForm) .rc-appearance {
-    margin-top: auto;
-    padding-top: 24px;
   }
   .auth-bg:has(#loginForm) .auth-intro { background: var(--rc-brand, #194b98); }
   #loginError:not(:empty) { margin-top: 8px; color: var(--rc-danger); }
@@ -313,7 +342,6 @@
   [data-rc-theme] .monitor-shell {
     grid-template-areas: "brand" "main" "toolbar";
     grid-template-rows: auto 1fr auto;
-    row-gap: 0;
     gap: 0;
     --gutter: var(--rc-gutter);
     --rc-down: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.8'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
@@ -370,7 +398,6 @@
     grid-area: brand;
     position: relative;
     z-index: 1;
-    margin-bottom: -1px;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -381,25 +408,6 @@
     font-size: clamp(1.0625rem, 5.5vw, 1.375rem);
     letter-spacing: -.015em;
   }
-  .rc-brandbar .rc-appearance { display: flex; align-items: center; gap: 8px; flex: none; }
-  .rc-brandbar .rc-appearance button {
-    display: grid;
-    place-items: center;
-    align-self: center;
-    line-height: 1;
-    width: 44px;
-    height: 44px;
-    margin: 0;
-    padding: 0;
-    border: 1px solid transparent;
-    border-radius: 12px;
-    background: transparent;
-    color: white;
-    font-size: 0;
-  }
-  .rc-brandbar .rc-appearance button svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.8; }
-  .rc-brandbar .rc-appearance button[aria-pressed="true"] { background: #ffffff26; color: white; }
-  .high-contrast .rc-brandbar button { border-color: currentColor; }
   .rc-brandbar button:focus-visible { outline: 3px solid white; outline-offset: -4px; }
   [data-rc-theme] .monitor-shell .main,
   [data-rc-theme] .monitor-shell .main .content,
@@ -411,11 +419,18 @@
   /* O :is() de styles.css inclui #studentFilters mesmo quando corresponde a .monitor-home. */
   [data-rc-theme] #app .monitor-shell .main .content:has(> .monitor-home) {
     padding-block-start: 0;
+    /* A saudação compartilha o azul da barra, que não participa do fade. */
+    animation: none;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .monitor-shell .view-enter > .monitor-home > .monitor-grid {
+      animation: page-fade-in var(--motion-navigation) var(--motion-surface-ease);
+    }
   }
   .monitor-home .monitor-heading {
     border-top: 0;
-    margin: -1px calc(-1 * var(--rc-gutter)) var(--rc-space-block);
-    padding: calc(var(--rc-space-label) + 1px) var(--rc-gutter) calc(var(--rc-space-block) + 5px);
+    margin: 0 calc(-1 * var(--rc-gutter)) var(--rc-space-block);
+    padding: var(--rc-space-label) var(--rc-gutter) calc(var(--rc-space-block) + 5px);
     background: var(--rc-brand);
     border-radius: 0 0 20px 20px;
     color: white;
