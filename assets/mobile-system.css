@@ -90,8 +90,9 @@
 [data-rc-theme] body { background: var(--rc-page); }
 [data-rc-theme] :is(#siteHeader, #siteFooter) { display: none; }
 [data-rc-theme] .auth-bg {
-  padding: 0 max(var(--rc-gutter), env(safe-area-inset-right))
-           max(10px, env(safe-area-inset-bottom)) max(var(--rc-gutter), env(safe-area-inset-left));
+  padding-block: max(var(--rc-space-block), env(safe-area-inset-top, 0px), env(safe-area-inset-bottom, 0px));
+  padding-inline: max(var(--rc-gutter), env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px));
+  background: var(--rc-page);
   grid-template-columns: minmax(0, 1fr);
   color: var(--rc-text);
   font: var(--rc-body)/1.4 "Segoe UI", system-ui, sans-serif;
@@ -115,7 +116,7 @@
   text-align: center;
   gap: var(--rc-space-group);
   min-height: clamp(135px, 26dvh, 196px);
-  padding: calc(var(--rc-space-block) + env(safe-area-inset-top, 0px)) var(--rc-space-block) var(--rc-space-block);
+  padding: var(--rc-space-block);
   background: var(--rc-brand);
   color: white;
   font-size: var(--rc-label);
@@ -130,6 +131,7 @@
 [data-rc-theme] .auth-card { padding: var(--rc-space-block) var(--rc-gutter) var(--rc-space-label); }
 #loginForm .rc-secret { min-width: 0; }
 [data-rc-theme] #loginForm .field {
+  font-weight: 500;
   gap: var(--rc-space-label);
   margin: var(--rc-space-block) 0 0;
 }
@@ -141,7 +143,8 @@
 }
 [data-rc-theme] #loginForm input {
   width: 100%;
-  height: 52px;
+  min-width: 0;
+  height: max(52px, 1.5em);
   padding: 0 var(--rc-space-group);
   background: var(--rc-surface-raised);
   border: 1px solid transparent;
@@ -149,7 +152,17 @@
   color: var(--rc-text);
   font: inherit;
 }
-[data-rc-theme] #loginForm input::placeholder { color: var(--rc-text-secondary); opacity: 1; }
+[data-rc-theme] #loginForm input::placeholder {
+  color: var(--rc-placeholder, var(--rc-text-secondary));
+  opacity: 1;
+  font-size: 16px;
+  font-weight: 400;
+  font-style: normal;
+  letter-spacing: normal;
+  text-shadow: none;
+}
+[data-rc-theme="light"]:not(.high-contrast) #loginForm { --rc-placeholder: #526580; }
+[data-rc-theme="dark"]:not(.high-contrast) #loginForm { --rc-placeholder: #a0b3cc; }
 [data-rc-theme] #loginForm input[aria-invalid="true"] { border: 2px solid var(--rc-danger); }
 [data-rc-theme] #loginForm small { color: var(--rc-danger); font-size: var(--rc-caption); }
 [data-rc-theme] .auth-bg button {
@@ -185,7 +198,7 @@
   gap: var(--rc-space-label);
 }
 [data-rc-theme] .auth-bg .rc-appearance {
-  margin-top: var(--rc-space-block);
+  margin-top: calc(var(--rc-space-block) + var(--rc-space-label));
   color: var(--rc-text-secondary);
 }
 [data-rc-theme] .rc-appearance button {
@@ -228,7 +241,7 @@
   outline-offset: 2px;
 }
 @media (max-height: 650px) {
-  [data-rc-theme] .auth-intro { min-height: 112px; gap: var(--rc-space-pair); padding: calc(10px + env(safe-area-inset-top, 0px)) 10px 10px; }
+  [data-rc-theme] .auth-intro { min-height: 112px; gap: var(--rc-space-pair); padding: 10px; }
   [data-rc-theme] #loginForm .field { margin-top: var(--rc-space-group); }
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -254,8 +267,9 @@
     padding-top: 0;
     border-top: 0;
   }
-  html:has(.monitor-shell) { background: var(--rc-page); }
-  html:has(#rotasStartup, .snapshot-startup, #loginForm, .monitor-shell :is(.rc-brandbar, .rc-call-header, .scanner-body, #routeMap)),
+  html:has(.monitor-shell),
+  html:has(#loginForm) { background: var(--rc-page); }
+  html:has(#rotasStartup, .snapshot-startup, .monitor-shell :is(.rc-brandbar, .rc-call-header, .scanner-body, #routeMap)),
   body:has(.monitor-shell > :is(.rc-brandbar, .rc-call-header)) {
     background-color: var(--rc-brand, #194b98);
   }
@@ -265,43 +279,6 @@
     background-repeat: no-repeat;
     background-size: 100% calc(56px + env(safe-area-inset-top, 0px));
   }
-  [data-rc-theme] body:has(#loginForm),
-  .auth-bg:has(#loginForm) {
-    background: var(--rc-surface);
-  }
-  .auth-bg:has(#loginForm) {
-    padding: 0;
-    flex: 1 0 auto;
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-  }
-  .auth-bg:has(#loginForm) .auth-layout {
-    animation: none;
-    flex: 1 0 auto;
-    display: flex;
-    flex-direction: column;
-    width: 100%;
-    max-width: 100%;
-    margin-top: 0;
-    border: 0;
-    border-radius: 0;
-    background: var(--rc-surface);
-  }
-  .auth-bg:has(#loginForm) .auth-card {
-    flex: 1 0 auto;
-    align-self: stretch;
-    display: flex;
-    flex-direction: column;
-    padding-inline: max(var(--rc-gutter), env(safe-area-inset-left, 0px)) max(var(--rc-gutter), env(safe-area-inset-right, 0px));
-    padding-bottom: max(20px, env(safe-area-inset-bottom, 0px));
-  }
-  .auth-bg:has(#loginForm) .auth-card > * {
-    width: 100%;
-    max-width: 390px;
-    margin-inline: auto;
-  }
-  .auth-bg:has(#loginForm) .auth-intro { background: var(--rc-brand, #194b98); }
   #loginError:not(:empty) { margin-top: 8px; color: var(--rc-danger); }
   .splash:has(#rotasStartup), .snapshot-startup {
     background-image: linear-gradient(var(--rc-brand, #194b98) 0 100%);

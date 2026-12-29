@@ -276,6 +276,11 @@ function setupLoginAppearance(contrastButton) {
   let preference;
   try { preference = localStorage.getItem('rc_theme'); } catch {}
   function sync() {
+    const login = document.getElementById('loginForm');
+    if (login) {
+      login.elements.email.placeholder = monitorMobile.matches ? 'Digite seu e-mail' : 'voce@exemplo.com';
+      login.elements.password.placeholder = monitorMobile.matches ? 'Digite sua senha' : 'Sua senha';
+    }
     const group = (monitorMobile.matches && document.querySelector('#loginForm + .rc-appearance')) ||
       (monitorMobile.matches && document.querySelector('.monitor-shell .rc-brandbar .rc-appearance'));
     const shell = monitorMobile.matches && document.querySelector('.monitor-shell');
