@@ -257,6 +257,18 @@
 
 .monitor-shell :is(.rc-brandbar, .rc-greeting, .rc-destination, .rc-route-name) { display: none; }
 
+.rc-year-field {
+  display: grid;
+  grid-auto-flow: column;
+  align-items: center;
+  gap: 8px;
+}
+.rc-year-field > label {
+  margin: 0;
+  color: var(--rc-text-secondary, var(--text));
+  font: 500 .875rem/1.3 var(--font);
+}
+
 @media screen and (max-width: 870px) {
   body:has(.monitor-shell, .snapshot-startup, #rotasStartup, #loginForm) :is(#siteHeader, #siteFooter) { display: none; }
   html:has(.monitor-shell, .snapshot-startup, #rotasStartup, #loginForm),
@@ -344,23 +356,44 @@
   }
   [data-rc-theme] .monitor-shell .crumb { display: none; }
   [data-rc-theme] .monitor-shell .topbar-context:not(:has(.monitor-call-shortcut)) { display: none; }
+  .shell .topright {
+    align-items: end;
+  }
+  .shell .topright > .icon-btn { height: 48px; }
   [data-rc-theme] .monitor-shell .topright {
     display: grid;
     flex: 1 1 250px;
-    grid-template-columns: auto auto;
+    grid-template-columns: auto minmax(0, max-content);
     justify-content: space-between;
     gap: var(--rc-space-label);
   }
-  [data-rc-theme] .monitor-shell .topright #yearSelect {
-    grid-area: 1 / 1;
-    width: 124px;
-    padding-inline: var(--rc-space-label) 30px;
+  .rc-year-field {
+    grid-auto-flow: row;
+    width: max(104px, 2.5rem + 56px);
+  }
+  .shell .topright .rc-year-field #yearSelect {
+    grid-area: 2 / 1;
+    width: 100%;
+    height: 48px;
+    min-height: 48px;
+    padding-inline: 12px 36px;
+    border-radius: 12px;
+    -webkit-appearance: none;
     appearance: none;
     font-size: 1rem;
-    background: var(--rc-surface);
-    color: var(--rc-text);
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
+    background: var(--rc-surface, var(--surface));
+    color: var(--rc-text, var(--text));
+  }
+  [data-rc-theme] .monitor-shell .topright #yearSelect:focus-visible {
+    outline: 2px solid var(--rc-focus, var(--blue));
+    outline-offset: 2px;
   }
   [data-rc-theme] .monitor-shell .topright [data-act="refresh"] {
+    height: 48px;
+    min-width: 0;
+    overflow-wrap: anywhere;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -481,7 +514,6 @@
     padding-inline: var(--rc-space-label) 32px;
     font-size: 1rem;
   }
-  [data-rc-theme] .monitor-shell .topright::before,
   .monitor-home .boarding-route:has(select)::after, .monitor-home .disclosure > summary::after {
     content: "";
     width: 18px;
@@ -491,7 +523,19 @@
     mask: var(--rc-down) center / contain no-repeat;
     pointer-events: none;
   }
-  [data-rc-theme] .monitor-shell .topright::before,
+  .rc-year-field::after {
+    content: "";
+    width: 8px;
+    height: 8px;
+    border: solid currentColor;
+    border-width: 0 2px 2px 0;
+    transform: translateY(-2px) rotate(45deg);
+    pointer-events: none;
+    grid-area: 2 / 1;
+    place-self: center end;
+    margin-right: 12px;
+    z-index: 1;
+  }
   .monitor-home .boarding-route:has(select)::after {
     grid-area: 1 / 1;
     place-self: center end;
@@ -998,7 +1042,6 @@
   .rc-student-sheet .modal-actions .btn:only-child { grid-column: 1 / -1; }
   .rc-student-sheet :is(input,textarea,select) { min-width: 0; max-width: 100%; font-size: 1rem; border-color: var(--line); }
   .rc-student-sheet .field select, .rc-student-filters select.control,
-  [data-rc-theme] .monitor-shell:has(.rc-reports) .topright #yearSelect,
   .monitor-shell .rm-operational select[data-rm-route] {
     appearance: none;
     padding-right: 32px;
@@ -1042,10 +1085,6 @@
     color: var(--rc-text); font-size: clamp(1.25rem,6vw,1.5rem);
   }
   .hero:has(+ .monitor-profile) h1 { margin: 0; font: inherit; font-weight: 700; }
-  [data-rc-theme] .monitor-shell:has(.rc-reports) .topright {
-    min-width: 0; grid-template-columns: minmax(0,124px) auto;
-  }
-  [data-rc-theme] .monitor-shell:has(.rc-reports) .topright #yearSelect { width: 100%; min-width: 0; }
   .monitor-shell .rc-reports ~ .stats { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
   .rc-reports ~ .stats .stat, .monitor-profile-identity, .monitor-profile-actions {
     min-width: 0; padding: 14px; background: var(--rc-surface);

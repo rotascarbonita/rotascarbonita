@@ -732,7 +732,10 @@ function render(){
         <div class="crumb"><span class="crumb-prefix">Transporte escolar ${icon('chevron')}</span><strong>${E(LABEL[S.view])}</strong></div>
       </div>
       <div class="topright">
-        <select class="control" id="yearSelect" aria-label="Ano letivo">${yearOptions()}</select>
+        <div class="rc-year-field">
+          <label for="yearSelect">Ano</label>
+          <select class="control" id="yearSelect">${yearOptions()}</select>
+        </div>
         <button class="icon-btn" type="button" data-act="refresh" aria-label="Atualizar dados" title="Atualizar dados">${icon('refresh')}</button>
         <span id="snapshotStatus" class="sr-only" role="status"></span>
         <button class="icon-btn" type="button" data-act="password" aria-label="Alterar senha" title="Alterar senha">${icon('lock')}</button>
@@ -873,7 +876,7 @@ function syncMonitorDock(reactDock,fallbackDock){
   }
 }
 function yearOptions(){
-  return a('years').map(year=>`<option value="${E(year)}" ${String(year)===String(S.year)?'selected':''}>Ano ${E(year)}</option>`).join('');
+  return a('years').map(year=>`<option value="${E(year)}" ${String(year)===String(S.year)?'selected':''}>${E(year)}</option>`).join('');
 }
 function updateLoadFeedback(){
   const delayed=S.loading&&S.loadingVisible;
@@ -2045,7 +2048,7 @@ title='Novo ano letivo';sub='Os estudantes antigos permanecem no histórico. Cad
         +(item.perfil==='escola'?selectField('escolaId','Escola',schools,item.escolaId,'Selecione uma escola','required'):'')
         +(edit?`<div class="field"><label for="f_ativo">Situação</label><select id="f_ativo" name="ativo"><option value="SIM" ${isActive(item)?'selected':''}>Ativo</option><option value="NAO" ${!isActive(item)?'selected':''}>Inativo</option></select></div>`:'')
         +`<div class="tip">Use o e-mail de uma conta já criada no Authentication do Supabase. Aqui você define o perfil e as permissões. A senha é a mesma dessa conta.</div>`;
-      const requirements=type==='student'?'<p class="form-requirements">Só o nome completo é obrigatório. Os demais dados podem ser preenchidos depois.</p>':adminForm()?'<p class="form-requirements">Campos com * são obrigatórios.</p>':'';
+      const requirements=type!=='student'&&adminForm()?'<p class="form-requirements">Campos com * são obrigatórios.</p>':'';
       body=`<form id="modalForm" data-form="${E(type)}"${adminForm()?' class="admin-form"':''}>${requirements}<div class="form-grid">${body}</div>${modalActions(false,submit)}</form>`;
     }
   }
